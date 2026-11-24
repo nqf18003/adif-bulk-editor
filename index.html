@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ADIF一括編集ツール</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#1d2733">
 <style>
   :root {
     --bg: #f5f6f8; --panel: #ffffff; --text: #1d2330; --muted: #667085;
@@ -56,8 +59,6 @@
   dialog .err { color: var(--danger); font-size: 13px; margin: 6px 0 0; }
   dialog .warn { color: var(--warn); font-size: 13px; margin: 6px 0 0; line-height: 1.5; }
   .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; flex-wrap: wrap; align-items: center; }
-  /* テスト中のお知らせ（仕様 11） */
-  #testing { color: var(--warn); background: var(--warn-bg); border: 1px solid var(--warn); border-radius: 6px; padding: 6px 12px; margin: 10px 16px 0; font-size: 13px; }
   #pending { color: var(--warn); background: var(--warn-bg); border-radius: 5px; padding: 3px 8px; font-size: 12px; }
   .tablewrap { overflow: auto; max-height: calc(100vh - 540px); min-height: 160px; border: 1px solid var(--line); border-radius: 6px; }
   /* 表の下のつまみ: ドラッグで表の高さを変える（仕様 11） */
@@ -114,8 +115,6 @@
 </head>
 <body>
 <div id="drop">ここにADIFファイルを放してください</div>
-
-<div id="testing" role="note"><b>現在テスト中です。</b>保存したファイルは、SOTA・POTA・eQSL・LoTW にアップロードする前に中身を確かめてください（元のファイルは書き換えません）。</div>
 
 <header>
   <h1>ADIF一括編集ツール</h1>
@@ -1346,6 +1345,11 @@ function setTableHeight(h) {
 // 分け方・ファイル名の選択は 2026-11-18 になくした（いつも分けて決まりの形）。前に覚えた値を消す
 try { localStorage.removeItem('adifBulkEditor.split'); localStorage.removeItem('adifBulkEditor.nameMode'); } catch (e) { /* なし */ }
 { const t = lsGet(QSL_TPL_KEY); $('qslTpl').value = t === null ? DEFAULT_QSL_TPL : t; }
+// スマホ・パソコンにインストールでき、電波が無くても開けるようにする（sw.js。仕様 11）。
+// ファイルをダブルクリックで開いたとき（file:）と、テストのページの中（iframe）では使わない
+if ('serviceWorker' in navigator && location.protocol !== 'file:' && window.top === window) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
 </script>
 </body>
 </html>

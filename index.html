@@ -83,6 +83,13 @@
   .fillbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
   .fillbar .hint { white-space: normal; }
   #fillText { width: 200px; }
+  /* 行番号の右クリックメニュー */
+  #rowMenu { position: fixed; z-index: 20; display: grid; min-width: 220px; padding: 4px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.25); }
+  #rowMenu[hidden] { display: none; }
+  #rowMenu button { border: 0; border-radius: 4px; text-align: left; padding: 7px 12px; background: transparent; }
+  #rowMenu button:hover:not(:disabled), #rowMenu button:focus-visible { background: var(--head-bg); outline: none; }
+  #rowMenu button.danger { color: var(--danger); }
   td.del button { border: 0; background: transparent; color: var(--danger); padding: 2px 8px; }
   footer { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
   #outList { color: var(--muted); font-size: 12px; margin: 6px 0 0; padding-left: 18px; }
@@ -184,8 +191,8 @@
   <div class="fillbar">
     <span id="selInfo">セルを選んでください</span>
     <button id="clearSelBtn" disabled>選択を解除</button>
-    <span class="hint">ドラッグ・Shift+クリックで範囲、Ctrl+クリックで1つずつ追加、列名・行番号のクリックで列・行ごと。
-      複数のセルを選んで<b>右クリック</b>すると、同じ文字をまとめて入れられます</span>
+    <span class="hint">ドラッグ・Shift+クリックで範囲、Ctrl+クリックで1つずつ追加、列名・行番号のクリックで列・行ごと（列名・行番号も Shift・Ctrl で複数）。
+      複数のセルや列名を選んで<b>右クリック</b>すると、同じ文字をまとめて入れられます。行番号の右クリックでは交信を削除できます</span>
   </div>
   <div class="tablewrap" id="tableWrap"><div id="empty">ADIFファイルを開くと、ここにQSOの一覧が出ます</div></div>
   <div class="grip" id="tableGrip" title="ドラッグで表の高さを変えます（ダブルクリックで元の高さに戻します）"></div>
@@ -194,6 +201,11 @@
   </div>
 </section>
 
+
+<div id="rowMenu" role="menu" hidden>
+  <button id="rowMenuFill" role="menuitem">選択したセルに文字を入れる…</button>
+  <button id="rowMenuDel" role="menuitem" class="danger">選択した交信を削除…</button>
+</div>
 
 <dialog id="dlg">
   <h2 id="dlgTitle"></h2>
@@ -537,7 +549,7 @@ function renderTable() {
     if (k >= 1 && k <= cols.length) {
       th.dataset.c = k - 1;
       th.className = 'colhead';
-      th.title = 'クリックでこの列をすべて選択（Ctrl を押しながらで追加）';
+      th.title = 'クリックでこの列をすべて選択（Shift で範囲、Ctrl で追加・解除）。右クリックでまとめて入力';
     }
     hr.appendChild(th);
   });
@@ -548,7 +560,7 @@ function renderTable() {
     num.className = 'num';
     num.textContent = i + 1;
     num.dataset.row = i;
-    num.title = 'クリックでこの行をすべて選択（Ctrl を押しながらで追加）';
+    num.title = 'クリックでこの行をすべて選択（Shift で範囲、Ctrl で追加・解除）。右クリックで交信の削除・まとめて入力';
     cols.forEach((col, c) => {
       const td = tr.insertCell();
       td.dataset.r = i;
@@ -622,7 +634,8 @@ function cellInput(r, c) {
 }
 
 // ===================== セルの選択（Excel 風） =====================
-const sel = { cells: new Set(), anchor: null, dragging: false };
+// colAnchor・rowAnchor: 列名・行番号の Shift+クリックで範囲を選ぶときの起点
+const sel = { cells: new Set(), anchor: null, colAnchor: null, rowAnchor: null, dragging: false };
 const key = (r, c) => r + ',' + c;
 
 function paintSelection() {
@@ -643,7 +656,8 @@ function paintSelection() {
 
 function clearSelection() {
   sel.cells.clear();
-  sel.anchor = null;
+  sel.anchor = sel.colAnchor = sel.rowAnchor = null;
+  closeRowMenu();
   paintSelection();
 }
 
@@ -656,32 +670,71 @@ function selectRect(a, b, add) {
 
 function cellPos(td) { return { r: +td.dataset.r, c: +td.dataset.c }; }
 
+// 列（kind='col'）・行（kind='row'）を丸ごと選ぶ・外す
+function setLine(kind, i, on) {
+  const n = kind === 'col' ? state.records.length : columns().length;
+  for (let j = 0; j < n; j++) {
+    const k = kind === 'col' ? key(j, i) : key(i, j);
+    if (on) sel.cells.add(k); else sel.cells.delete(k);
+  }
+}
+// 列・行が丸ごと選ばれているか
+function lineFull(kind, i) {
+  const n = kind === 'col' ? state.records.length : columns().length;
+  if (!n) return false;
+  for (let j = 0; j < n; j++) if (!sel.cells.has(kind === 'col' ? key(j, i) : key(i, j))) return false;
+  return true;
+}
+// 丸ごと選ばれている行の番号（小さい順）
+function fullRows() {
+  const rows = [];
+  for (let r = 0; r < state.records.length; r++) if (lineFull('row', r)) rows.push(r);
+  return rows;
+}
+
+// 列名・行番号のクリック: ふつう → その列（行）だけ、Shift → 前にクリックした列（行）からここまで、
+// Ctrl → 1つずつ足す・外す（Excel と同じ）
+function pickHeader(kind, i, e) {
+  const anchorKey = kind === 'col' ? 'colAnchor' : 'rowAnchor';
+  const ctrl = e.ctrlKey || e.metaKey;
+  let from = sel[anchorKey];
+  if (from == null && sel.anchor) from = kind === 'col' ? sel.anchor.c : sel.anchor.r;
+  if (e.shiftKey && from != null) {
+    if (!ctrl) sel.cells.clear();
+    for (let j = Math.min(from, i); j <= Math.max(from, i); j++) setLine(kind, j, true);
+    // 範囲の起点はそのまま（続けて Shift+クリックで範囲を変えられる）
+  } else {
+    if (ctrl) setLine(kind, i, !lineFull(kind, i));
+    else { sel.cells.clear(); setLine(kind, i, true); }
+    sel[anchorKey] = i;
+    sel[kind === 'col' ? 'rowAnchor' : 'colAnchor'] = null;
+  }
+  if (sel[anchorKey] == null) sel[anchorKey] = from;
+  sel.anchor = kind === 'col' ? { r: 0, c: sel[anchorKey] } : { r: sel[anchorKey], c: 0 };
+  paintSelection();
+}
+
 function onTableMouseDown(e) {
   if (e.button !== 0) return;
   const t = e.target;
-  // 列の見出し → その列をすべて選択
+  // 列の見出し → その列をすべて選択（Shift で範囲、Ctrl で足す・外す）
   const th = t.closest('th.colhead');
   if (th) {
-    const c = +th.dataset.c;
-    if (!(e.ctrlKey || e.metaKey)) sel.cells.clear();
-    for (let r = 0; r < state.records.length; r++) sel.cells.add(key(r, c));
-    sel.anchor = { r: 0, c };
-    paintSelection();
+    e.preventDefault(); // Shift+クリックで見出しの文字が選ばれないように
+    pickHeader('col', +th.dataset.c, e);
     return;
   }
-  // 行番号 → その行をすべて選択
+  // 行番号 → その行をすべて選択（Shift で範囲、Ctrl で足す・外す）
   const num = t.closest('td.num');
   if (num) {
-    const r = +num.dataset.row;
-    if (!(e.ctrlKey || e.metaKey)) sel.cells.clear();
-    for (let c = 0; c < columns().length; c++) sel.cells.add(key(r, c));
-    sel.anchor = { r, c: 0 };
-    paintSelection();
+    e.preventDefault();
+    pickHeader('row', +num.dataset.row, e);
     return;
   }
   const td = t.closest('td[data-c]');
   if (!td) return;
   const p = cellPos(td);
+  sel.colAnchor = sel.rowAnchor = null;
   if (e.shiftKey && sel.anchor) {
     // Shift+クリック: 最初のセルから四角く選ぶ
     e.preventDefault();
@@ -774,6 +827,26 @@ function endDrag() {
 
 // 右クリック: 複数のセルを選んでいれば、入れる文字を聞くダイアログを出す
 async function onTableContextMenu(e) {
+  // 列名の右クリック: その列（選んでいなければ、その列だけを選ぶ）に入れる文字を聞く
+  const th = e.target.closest('th.colhead');
+  if (th) {
+    e.preventDefault();
+    endDrag();
+    const c = +th.dataset.c;
+    if (!lineFull('col', c)) pickHeader('col', c, {});
+    await askAndFill();
+    return;
+  }
+  // 行番号の右クリック: 「まとめて入力」と「交信の削除」のメニュー
+  const num = e.target.closest('td.num');
+  if (num) {
+    e.preventDefault();
+    endDrag();
+    const r = +num.dataset.row;
+    if (!lineFull('row', r)) pickHeader('row', r, {});
+    openRowMenu(e.clientX, e.clientY);
+    return;
+  }
   const td = e.target.closest('td[data-c]');
   if (!td) return;
   const k = key(td.dataset.r, td.dataset.c);
@@ -781,10 +854,53 @@ async function onTableContextMenu(e) {
   if (sel.cells.size < 2 || !sel.cells.has(k)) return;
   e.preventDefault();
   endDrag();
+  await askAndFill();
+}
+
+async function askAndFill() {
+  if (!sel.cells.size) return;
   const text = await showInputDialog('選択した' + sel.cells.size + '個のセルに入れる文字',
     '選んだセルの中身を、この文字に置き換えます。空のまま入れると、セルを空にします。');
   if (text === null) return;
   await fillSelected(text);
+}
+
+// ---- 行番号の右クリックメニュー ----
+function closeRowMenu() {
+  const m = $('rowMenu');
+  if (m) m.hidden = true;
+}
+
+function openRowMenu(x, y) {
+  const m = $('rowMenu');
+  const n = fullRows().length;
+  $('rowMenuFill').textContent = '選択した' + sel.cells.size + '個のセルに文字を入れる…';
+  $('rowMenuDel').textContent = '選択した' + n + '件の交信を削除…';
+  $('rowMenuDel').disabled = n === 0;
+  m.hidden = false;
+  // 画面からはみ出さないように置く
+  const w = m.offsetWidth, h = m.offsetHeight;
+  m.style.left = Math.max(4, Math.min(x, innerWidth - w - 4)) + 'px';
+  m.style.top = Math.max(4, Math.min(y, innerHeight - h - 4)) + 'px';
+  $('rowMenuFill').focus();
+}
+
+// 丸ごと選んだ行の交信を削除する（確かめてから）
+async function deleteSelectedRows() {
+  const rows = fullRows();
+  if (!rows.length) return;
+  const LIMIT = 20;
+  const lines = rows.slice(0, LIMIT).map(r => {
+    const rec = state.records[r];
+    return (r + 1) + '行目: ' + (rec.get('CALL') || '（CALLなし）') + '  ' + (rec.get('QSO_DATE') || '') + ' ' + (rec.get('TIME_ON') || '');
+  });
+  if (rows.length > LIMIT) lines.push('ほか ' + (rows.length - LIMIT) + '件');
+  const ans = await showDialog('選択した' + rows.length + '件のQSOを削除しますか？', lines,
+    [['cancel', 'やめる'], ['ok', '削除する', true]]);
+  if (ans !== 'ok') return;
+  for (let k = rows.length - 1; k >= 0; k--) state.records.splice(rows[k], 1);
+  state.dirty = true;
+  renderTable();
 }
 
 // 文字を入れてもらうダイアログ。OK なら入れた文字、やめたら null を返す
@@ -1289,6 +1405,14 @@ $('tableWrap').addEventListener('mousedown', onTableMouseDown);
 window.addEventListener('mousemove', onDragMove);
 window.addEventListener('mouseup', endDrag);
 $('tableWrap').addEventListener('contextmenu', onTableContextMenu);
+$('rowMenuFill').addEventListener('click', () => { closeRowMenu(); askAndFill(); });
+$('rowMenuDel').addEventListener('click', () => { closeRowMenu(); deleteSelectedRows(); });
+// メニューの外をクリック・Esc・スクロール・ウィンドウの大きさを変えたら閉じる
+window.addEventListener('mousedown', (e) => { if (!e.target.closest('#rowMenu')) closeRowMenu(); }, true);
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeRowMenu(); });
+$('tableWrap').addEventListener('scroll', closeRowMenu);
+window.addEventListener('resize', closeRowMenu);
+window.addEventListener('blur', closeRowMenu);
 $('clearSelBtn').addEventListener('click', clearSelection);
 $('saveBtn').addEventListener('click', save);
 

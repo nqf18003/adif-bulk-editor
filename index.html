@@ -147,7 +147,6 @@
   dialog .optnote { color: var(--muted); font-size: 12px; }
   dialog .ordbox { margin: 0 0 4px 26px; }
   dialog .ordbox > * { display: block; margin-top: 4px; }
-  dialog .ordbox > .ordtitle { color: var(--muted); font-size: 12px; }
   dialog .sortstate { font-size: 13px; margin: 12px 0 0; }
   dialog .ordbox label { color: var(--muted); font-size: 12px; cursor: default; }
   dialog .ordbox textarea { width: min(600px, 75vw); font: 12px/1.4 Consolas, "Courier New", monospace; padding: 4px 6px;
@@ -198,8 +197,7 @@
     <label><input type="checkbox" id="opt_sort"><span>項目を整列する（保存するファイルの各QSOの中の項目を、並び順にそろえる）<br>
       <small class="optnote">ADIF では項目の順番に決まりはありません（アップロード先はどの順でも読めます）。読みやすさ・好みのための並べ替えです。QSO の順番や中身は変わりません</small></span></label>
     <div id="ordBox" class="ordbox">
-      <b class="ordtitle">並び順</b>
-      <label for="opt_order">項目名をカンマか空白で区切る。書いていない項目は後ろに元の順で並びます</label>
+      <label for="opt_order">並び順：項目名をカンマか空白で区切る。書いていない項目は後ろに元の順で並びます</label>
       <textarea id="opt_order" rows="3" spellcheck="false"></textarea>
       <button type="button" id="opt_orderReset">初めの順に戻す</button>
     </div>
@@ -211,7 +209,6 @@
     <label><input type="checkbox" id="opt_dropDateOff"><span>QSO_DATE_OFF を削除する<b class="cnt" id="cntOff"></b></span></label>
   </div>
   </details>
-  <p class="hint">文字コードはファイルごとに自動で見分けます。ほかの選択は、このブラウザーが覚えておきます（次に開くときも同じ）。開いたあとに変えるときは、ファイルを開き直してください。</p>
   <div class="btns">
     <button id="openCancel">やめる</button>
     <button id="openOk" class="primary">開く</button>
@@ -771,20 +768,16 @@ function refreshOpenDialog() {
   $('oFileName').textContent = p.file.name + '（' + raw.length + '件）';
   $('opt_enc').value = p.enc;
   $('encHint').textContent = p.enc === p.autoEnc ? '（自動で見分けました。保存は UTF-8）' : '（保存は UTF-8）';
-  const oo = loadOpenOpts();
-  for (const [id, cntId, key, pref] of [['opt_convertOp', 'cntOp', 'OPERATOR', oo.convertOp], ['opt_dropDateOff', 'cntOff', 'QSO_DATE_OFF', oo.dropDateOff]]) {
+  // チェックはファイルに無くても選べる（次からの設定として覚える。2026-12-04 ユーザーの希望）。件数だけ知らせる
+  for (const [cntId, key] of [['cntOp', 'OPERATOR'], ['cntOff', 'QSO_DATE_OFF']]) {
     const n = raw.filter(r => r.has(key)).length;
-    const was = $(id).disabled;
-    $(id).disabled = n === 0;
-    if (n === 0) $(id).checked = false;
-    else if (was) $(id).checked = pref;
     $(cntId).textContent = n ? '（' + n + '件にあります）' : '（このファイルにはありません）';
   }
   updateOpenOptSum();
 }
 // 三角形を閉じていても分かるように、今の選択を1行で見せる
 function updateOpenOptSum() {
-  const on = (id) => !$(id).disabled && $(id).checked;
+  const on = (id) => $(id).checked;
   const parts = [$('opt_sort').checked ? '整列する' : '整列しない'];
   if (on('opt_convertOp')) parts.push('OPERATOR を変える');
   if (on('opt_dropDateOff')) parts.push('QSO_DATE_OFF を削除');
@@ -797,7 +790,7 @@ function askOpen(file, bytes) {
     pendingOpen = { file, bytes, autoEnc, enc: autoEnc };
     openResolve = resolve;
     const oo = loadOpenOpts();
-    for (const [id, v] of [['opt_convertOp', oo.convertOp], ['opt_dropDateOff', oo.dropDateOff]]) { $(id).disabled = false; $(id).checked = v; }
+    for (const [id, v] of [['opt_convertOp', oo.convertOp], ['opt_dropDateOff', oo.dropDateOff]]) $(id).checked = v;
     $('opt_sort').checked = oo.sort;
     $('opt_order').value = fieldOrder().join(', ');
     $('openOptBox').open = false;
@@ -813,12 +806,10 @@ function closeOpenDialog(ok) {
   pendingOpen = null;
   let opts = null;
   if (ok && p) {
-    const on = (id) => !$(id).disabled && $(id).checked;
-    opts = { enc: p.enc === p.autoEnc ? 'auto' : p.enc, convertOp: on('opt_convertOp'), dropDateOff: on('opt_dropDateOff'), sort: $('opt_sort').checked, force: true };
-    // 覚える（押せないチェックは、覚えている値を変えない。文字コードは覚えない）
-    const prev = loadOpenOpts();
-    const pick = (id, old) => ($(id).disabled ? old : $(id).checked);
-    saveOpenOpts({ convertOp: pick('opt_convertOp', prev.convertOp), dropDateOff: pick('opt_dropDateOff', prev.dropDateOff), sort: opts.sort, enc: 'auto' });
+    const on = (id) => $(id).checked;
+    opts ={ enc: p.enc === p.autoEnc ? 'auto' : p.enc, convertOp: on('opt_convertOp'), dropDateOff: on('opt_dropDateOff'), sort: $('opt_sort').checked, force: true };
+    // 覚える（ファイルに無い項目のチェックも、次からの設定として覚える。文字コードは覚えない）
+    saveOpenOpts({ convertOp: opts.convertOp, dropDateOff: opts.dropDateOff, sort: opts.sort, enc: 'auto' });
     const list = parseOrder($('opt_order').value);
     // 初めの順と同じなら覚えない（初めの順を変えたときに、そちらが使われるように。仕様 11）
     if (!list.length || list.join(',') === ORDER.join(',')) { try { localStorage.removeItem(FIELD_ORDER_KEY); } catch (e) { /* なし */ } }

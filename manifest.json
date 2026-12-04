@@ -1,6 +1,6 @@
 {
-  "name": "ADIF一括編集ツール (ADIF Bulk Editor)",
-  "short_name": "ADIF一括編集",
+  "name": "ADIF一括変換ツール（POTA&SOTA） (ADIF Bulk Converter)",
+  "short_name": "ADIF一括変換",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

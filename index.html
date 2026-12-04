@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ADIF一括編集ツール</title>
+<title>ADIF一括変換ツール（POTA&amp;SOTA）</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <meta name="theme-color" content="#1d2733">
@@ -69,6 +69,19 @@
   .commondlg .target { display: flex; gap: 6px 14px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
   .commondlg .target label { display: flex; gap: 4px; align-items: center; cursor: pointer; }
   .commondlg .target input:disabled + span { opacity: .45; }
+  .commondlg h3 { font-size: 14px; margin: 14px 0 4px; }
+  .commondlg .cfile { display: flex; gap: 6px 12px; align-items: center; flex-wrap: wrap; margin: 0 0 4px; }
+  .commondlg .cfile b { word-break: break-all; }
+  .commondlg .cfile .hint { white-space: normal; }
+  .commondlg details.csecbox { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; margin: 10px 0; }
+  .commondlg details.csecbox > summary { cursor: pointer; font-weight: 600; }
+  .commondlg details.csecbox .sum { font-weight: normal; color: var(--muted); font-size: 12px; margin-left: 8px; }
+  .commondlg .cnt { font-weight: normal; color: var(--muted); margin-left: 6px; }
+  .commondlg .radios { display: grid; gap: 4px; }
+  .commondlg .radios label { display: flex; gap: 6px; align-items: flex-start; cursor: pointer; margin-left: 12px; }
+  .commondlg .radios .warn { margin: 0 0 0 34px; }
+  .commondlg .cpreview { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .commondlg .cpreview ul { margin: 4px 0; max-height: 9em; }
   #saveSettings { font-size: 12px; margin: 6px 0 0; }
   .tablewrap { overflow: auto; max-height: calc(100vh - 392px); min-height: 160px; border: 1px solid var(--line); border-radius: 6px; }
   /* 表の下のつまみ: ドラッグで表の高さを変える（仕様 11） */
@@ -94,6 +107,11 @@
   #tableWrap.coldrag, #tableWrap.coldrag * { cursor: grabbing !important; user-select: none; }
   #colDropMark { position: fixed; width: 3px; background: var(--accent); z-index: 5; pointer-events: none; border-radius: 2px; }
   #colDropMark[hidden] { display: none; }
+  /* 列名の右の端: ドラッグで列の幅を変える（仕様 11） */
+  .colgrip { position: absolute; top: 0; right: 0; width: 7px; height: 100%; cursor: col-resize; z-index: 2; }
+  .colgrip:hover, .colgrip.on { background: var(--accent); opacity: .55; }
+  th.sized { overflow: hidden; text-overflow: ellipsis; }
+  #tableWrap.colresize, #tableWrap.colresize * { cursor: col-resize !important; user-select: none; }
   .fillbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
   .fillbar .hint { white-space: normal; }
   #fillText { width: 200px; }
@@ -110,6 +128,7 @@
     align-items: center; justify-content: center; font-size: 22px; z-index: 10; border: 4px dashed var(--accent); }
   body.dragging #drop { display: flex; }
   #empty { color: var(--muted); padding: 24px; text-align: center; }
+  #empty button { margin-left: 10px; }
   dialog { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); max-width: min(720px, 92vw); padding: 18px 20px; }
   dialog::backdrop { background: rgba(0,0,0,.4); }
   dialog h2 { font-size: 16px; margin: 0 0 10px; }
@@ -126,6 +145,7 @@
   dialog .ordbox button { padding: 3px 10px; font-size: 12px; }
   dialog .opts .encrow { align-items: center; margin-top: 4px; cursor: default; }
   dialog .hint { color: var(--muted, #888); font-size: 12px; margin: 8px 0 0; }
+  dialog p.hint { white-space: normal; }
   dialog .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
   dialog .btns button.danger { color: var(--danger); border-color: var(--danger); }
   dialog .btns button.left { margin-right: auto; }
@@ -143,18 +163,37 @@
 <div id="drop">ここにADIFファイルを放してください</div>
 
 <header>
-  <h1>ADIF一括編集ツール</h1>
+  <h1>ADIF一括変換ツール（POTA&amp;SOTA）</h1>
   <button id="openBtn" class="primary">ADIFを開く</button>
-  <button id="commonBtn" disabled title="山・公園・コールサインなど、全部の交信に同じ値を入れる画面を開きます">共通項目</button>
+  <button id="commonBtn" disabled title="共通項目（山・公園・コールサインなど）・開いたときに直すこと・保存のしかたの画面を開きます">設定</button>
   <input type="file" id="fileInput" accept=".adi,.adif,.txt" hidden>
   <span id="fileName">ファイルを選ぶか、この画面にドラッグ＆ドロップしてください</span>
 </header>
 
-<!-- 共通項目はダイアログ（2026-12-04 ユーザーの希望。仕様 11「共通項目をダイアログにする」）。「表に反映」を押したときだけ表に入る -->
+<!-- 開いたあとの画面「ファイルの設定」（2026-12-04 ユーザーの希望。仕様 11「開いたあとの画面を1つにまとめる」）。
+     ① ファイル ② 開いたときに直すこと ③ 共通項目 ④ 保存のしかた。「表に反映」を押したときだけ表に入る -->
 <dialog id="commonDlg" class="commondlg" aria-labelledby="commonTitle">
-  <h2 id="commonTitle">共通項目（全部の交信に同じ値を入れる）</h2>
+  <h2 id="commonTitle">ファイルの設定</h2>
+  <div class="cfile">
+    <b id="cFileName"></b>
+    <label>文字コード
+      <select id="opt_enc"><option value="utf-8">UTF-8</option><option value="shift_jis">Shift_JIS（ターボ HAMLOG など）</option></select></label>
+    <button id="rereadBtn" type="button" disabled>この文字コードで読み直す</button>
+    <span class="hint" id="encHint"></span>
+  </div>
+
+  <details id="secFix" class="csecbox">
+    <summary>開いたときに直すこと<span class="sum" id="fixSum"></span></summary>
+    <div class="opts">
+      <label><input type="checkbox" id="opt_convertOp"><span>項目名 OPERATOR を STATION_CALLSIGN に変える（中のコールサインはそのまま）<b class="cnt" id="cntOp"></b><br>
+        <small class="optnote">STATION_CALLSIGN がすでにあるときは変えません（OPERATOR も残します。同じコールサインなら OPERATOR は消します）</small></span></label>
+      <label><input type="checkbox" id="opt_dropDateOff"><span>QSO_DATE_OFF を削除する<b class="cnt" id="cntOff"></b></span></label>
+    </div>
+  </details>
+
+  <h3>共通項目（全部の交信に同じ値を入れる）</h3>
   <p class="cdnote">書いた値を「表に反映」で表に入れます。<b>空の欄は変えません</b>（項目を消すときは、表で列を選んで空にします）。
-    公園2・3 と JCC/JCG は表に入らず、保存するファイルの名前と 2fer・3fer 用のファイルに使います。</p>
+    公園2・3 と JCC/JCG は表に入らず、保存するファイルの名前と 2fer・3fer のファイルに使います。</p>
   <!-- 1行に1項目。上から 自局 → POTA → SOTA → JCC/JCG → My Grid → QSL MSG → ひな形（2026-12-04 ユーザーの希望） -->
   <div class="cform">
     <label for="c_station">Station Callsign or Operator</label>
@@ -185,7 +224,7 @@
     <div class="csec">QSL MSG</div>
     <label for="c_qsl">QSL MSG</label>
     <div class="field">
-      <input type="text" id="c_qsl" placeholder="例: TNX QSO SOTA JA/TK-001 POTA JP-0001 JCC1001">
+      <input type="text" id="c_qsl" placeholder="例: TNX QSO POTA JP-0001 SOTA JA/TK-001 JCC1001">
       <label class="autochk"><input type="checkbox" id="qslAuto">自動で作る</label>
       <span class="note" data-note="QSLMSG"></span>
     </div>
@@ -201,6 +240,29 @@
     <label><input type="radio" name="cTarget" id="cTargetAll" value="all" checked><span id="cTargetAllText">すべてのQSO</span></label>
     <label><input type="radio" name="cTarget" id="cTargetSel" value="sel"><span id="cTargetSelText">選択中のセルがある行だけ</span></label>
   </div>
+
+  <details id="secSave" class="csecbox">
+    <summary>保存のしかた<span class="sum" id="saveSum"></span></summary>
+    <div class="opts">
+      <label><input type="checkbox" id="opt_splitDate"><span>UTC の日付ごとにファイルを分ける<br>
+        <small class="optnote">分けないときは1つのファイルにまとめ、名前の日付は最初の QSO の日付です（POTA は1つのログに何日分でも入れられます）</small></span></label>
+      <div class="radios" role="radiogroup" aria-label="2fer・3fer の分け方">
+        <span>2fer・3fer（公園2・3 があるとき）:</span>
+        <label><input type="radio" name="parkMode" id="opt_parkSub" value="sub"><span>公園ごとにファイルを分ける（公園2・3 は sub ファイル）</span></label>
+        <label><input type="radio" name="parkMode" id="opt_parkJoin" value="join"><span>1つのファイルにまとめる（公園を JP-0001,JP-0002 のようにつなげる）</span></label>
+        <p class="warn" id="joinWarn" hidden></p>
+      </div>
+      <label><input type="checkbox" id="opt_sort"><span>項目を整列する（保存するファイルの各QSOの中の項目を、下の並び順にそろえる）<br>
+        <small class="optnote">ADIF では項目の順番に決まりはありません（アップロード先はどの順でも読めます）。読みやすさ・好みのための並べ替えです。QSO の順番や中身は変わりません</small></span></label>
+      <div class="ordbox">
+        <label for="opt_order">並び順（整列するとき。項目名をカンマか空白で区切る。書いていない項目は後ろに元の順で並びます）</label>
+        <textarea id="opt_order" rows="3" spellcheck="false"></textarea>
+        <button type="button" id="opt_orderReset">初めの順に戻す</button>
+      </div>
+    </div>
+    <div class="cpreview"><span>作られるファイル（まだ表に入れていない欄の値・選んだ分け方で）:</span><ul id="cPreview"></ul></div>
+  </details>
+  <p class="hint">「開いたときに直すこと」のチェックと「保存のしかた」は、このブラウザーが覚えておきます（次に開くときも同じ）。</p>
   <div class="btns">
     <button id="commonCancel">やめる</button>
     <button id="applyBtn" class="primary">表に反映</button>
@@ -213,7 +275,7 @@
     <span>QSO数: <b id="qsoCount">0</b></span>
     <span>出力予定: <b id="fileCount">0</b>ファイル</span>
     <span style="flex:1"></span>
-    <span class="outrule">日付・公園ごとにファイルを分け、名前は「日付-SOTA-山頂-POTA-公園-JCC.adi」（2fer・3fer の公園2・3は sub 付き）</span>
+    <span class="outrule" id="outRule"></span>
     <button id="saveBtn" class="primary" disabled>ADIFを保存</button>
   </footer>
   <p id="saveSettings" hidden></p>
@@ -225,17 +287,13 @@
   <div class="fillbar">
     <span id="selInfo">セルを選んでください</span>
     <button id="clearSelBtn" disabled>選択を解除</button>
-    <button id="colResetBtn" disabled title="列名のドラッグで変えた列の並びを、初めの並びに戻します">列の並びを戻す</button>
+    <button id="colResetBtn" disabled title="列名のドラッグで変えた列の並びと幅を、初めに戻します">列の並び・幅を戻す</button>
     <span class="hint">ドラッグ・Shift+クリックで範囲、Ctrl+クリックで1つずつ追加、列名・行番号のクリックで列・行ごと（列名・行番号も Shift・Ctrl で複数）。
       セル・列名・行番号を<b>右クリック</b>すると、まとめて文字を入れる・行や列を足す・消すのメニューが出ます（ブラウザーのメニューは Shift+右クリック）。全角の英数字は半角に直します。
-      列名を左右に<b>ドラッグ</b>すると列を移せます（表の見た目だけ）</span>
+      列名を左右に<b>ドラッグ</b>すると列を移せます。列名の右の端をドラッグすると幅を変えられます（表の見た目だけ）</span>
   </div>
   <div class="tablewrap" id="tableWrap"><div id="empty">ADIFファイルを開くと、ここにQSOの一覧が出ます</div></div>
   <div class="grip" id="tableGrip" title="ドラッグで表の高さを変えます（ダブルクリックで元の高さに戻します）"></div>
-  <div class="actions" style="justify-content:flex-start">
-    <button id="addRowBtn" disabled>＋ 行を追加</button>
-    <button id="addColBtn" disabled title="表に新しい項目（列）を足します">＋ 列を追加</button>
-  </div>
 </section>
 
 
@@ -260,8 +318,9 @@
 <script>
 'use strict';
 // ===================== 定数 =====================
-const TOOL_NAME = 'ADIF Bulk Editor';
-const PROGRAM_ID = 'ADIFBulkEditor';
+// アプリの名前（2026-12-04 に「ADIF一括編集ツール（ADIF Bulk Editor）」から変えた。仕様 11）。覚えている値の名前（adifBulkEditor.…）は変えない
+const TOOL_NAME = 'ADIF Bulk Converter (POTA & SOTA)';
+const PROGRAM_ID = 'ADIFBulkConverter';
 const PROGRAM_VERSION = '1.0.0';
 const NL = '\r\n';
 // 初めの並び順（表の列と、保存するファイルの「項目を整列する」の両方。仕様 11「初めの並び順を変える」2026-12-04）
@@ -300,8 +359,18 @@ function loadQslAuto() { try { return localStorage.getItem(QSL_AUTO_KEY) === '1'
 function saveQslAuto(v) { try { localStorage.setItem(QSL_AUTO_KEY, v ? '1' : '0'); } catch (e) { /* 覚えられなくても動く */ } }
 // 保存の分け方・ファイル名の付け方・QSL MSG のひな形（仕様 11。このブラウザーが覚える）
 const QSL_TPL_KEY = 'adifBulkEditor.qslTemplate';
-const DEFAULT_QSL_TPL = 'TNX QSO {SOTA} {POTA} {JCC}';
+const DEFAULT_QSL_TPL = 'TNX QSO {POTA} {SOTA} {JCC}';
+// 前の初めのひな形（2026-12-04 まで。SOTA が先）。これを覚えている人は、1回だけ新しい形にする（仕様 11）
+const OLD_QSL_TPL = 'TNX QSO {SOTA} {POTA} {JCC}';
 function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+// ファイルの分け方（仕様 11「ファイルの分け方を選べる」。ブラウザーが覚える。初めは 日付ごと・公園ごと）
+const SAVE_OPTS_KEY = 'adifBulkEditor.saveOptions';
+function loadSaveOpts() {
+  let o = {};
+  try { o = JSON.parse(localStorage.getItem(SAVE_OPTS_KEY) || '{}') || {}; } catch (e) { o = {}; }
+  return { splitDate: o.splitDate !== false, parkMode: o.parkMode === 'join' ? 'join' : 'sub' };
+}
+function saveSaveOpts(o) { try { localStorage.setItem(SAVE_OPTS_KEY, JSON.stringify(o)); } catch (e) { /* 覚えられなくても動く */ } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* 覚えられなくても動く */ } }
 // STATION_CALLSIGN を今の欄のフィールド（STATION_CALLSIGN か OPERATOR）に置き換えた並び
 const withStation = (list) => list.map(k => (k === 'STATION_CALLSIGN' ? state.stationKey : k));
@@ -447,11 +516,13 @@ function buildAdif(records) {
 // ===================== ファイルの分け方（仕様 5） =====================
 function safeName(s) { return s.replace(/\//g, '-').replace(/[\\:*?"<>|\s]/g, '-'); }
 
-function makeFileName(date, sota, park, jcc, isSub) {
+// 名前は 日付-POTA-公園-SOTA-山頂-JCC（2026-12-04 から POTA が先。仕様 11）。parks は公園1つか、まとめるときは複数
+function makeFileName(date, sota, parks, jcc, isSub) {
   const parts = [];
+  const ps = (Array.isArray(parks) ? parks : [parks]).filter(Boolean);
   if (date) parts.push(date);
+  if (ps.length) parts.push('POTA', ...ps.map(safeName));
   if (sota) parts.push('SOTA', safeName(sota));
-  if (park) parts.push('POTA', safeName(park));
   if (jcc) parts.push(safeName(jcc));
   return (isSub ? 'sub' : '') + (parts.join('-') || 'output') + '.adi';
 }
@@ -466,30 +537,46 @@ function mixedPlaces(recs) {
   return out;
 }
 
-// 出力するファイル（仕様 5・11）。いつも UTC 日付ごと・公園ごとに分け、名前は決まりの形（2026-11-18 ユーザーの希望）
-function planOutputs() {
-  const c = readCommon();
-  const subParks = c.subParks; // 公園2・3 の欄（表に入らない保存の設定。仕様 11「共通項目をダイアログにする」）
-  // UTC 日付ごとに分ける（元の順を保つ）
+// 出力するファイル（仕様 5・11）。p で表の代わりの QSO・共通項目・分け方を渡せる（設定の画面の、まだ表に入れていない一覧のため）
+function planOutputs(p = {}) {
+  const records = p.records || state.records;
+  const c = p.common || readCommon();
+  const so = p.saveOpts || loadSaveOpts();
+  const subParks = c.subParks; // 公園2・3 の欄（表に入らない保存の設定）
+  // UTC 日付ごとに分ける（元の順を保つ）。分けないときは1つ
   const groups = new Map();
-  for (const rec of state.records) {
-    const date = (rec.get('QSO_DATE') || '').trim();
-    if (!groups.has(date)) groups.set(date, []);
-    groups.get(date).push(rec);
+  for (const rec of records) {
+    const key = so.splitDate ? (rec.get('QSO_DATE') || '').trim() : '';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(rec);
   }
   const outs = [];
-  for (const [date, recs] of groups) {
+  for (const recs of groups.values()) {
+    // 名前の日付・山・公園は、そのファイルの最初の QSO から（日付で分けないときは最初の日付）
+    const date = (recs[0].get('QSO_DATE') || '').trim();
     const sota = (recs[0].get('MY_SOTA_REF') || '').trim();
     const park1 = (recs[0].get('MY_SIG_INFO') || '').trim();
+    if (so.parkMode === 'join' && subParks.length) {
+      // 2fer・3fer を1つにまとめる: MY_SIG_INFO を JP-0001,JP-0002 のようにつなげる（POTA では受け付けられないことがある。仕様 11）
+      const joinParks = (v) => [...new Set([v, ...subParks].map(x => x.trim()).filter(Boolean))];
+      const jr = recs.map(r => {
+        const m = new Map(r);
+        const v = (m.get('MY_SIG_INFO') || '').trim();
+        if (v) m.set('MY_SIG_INFO', joinParks(v).join(','));
+        return m;
+      });
+      outs.push({ name: makeFileName(date, sota, joinParks(park1), c.jcc, false), records: jr, mixed: mixedPlaces(recs), joined: joinParks(park1) });
+      continue;
+    }
     outs.push({ name: makeFileName(date, sota, park1, c.jcc, false), records: recs, mixed: mixedPlaces(recs) });
-    for (const p of subParks) {
+    for (const pk of subParks) {
       const subRecs = recs.map(r => {
         const m = new Map(r);
         m.delete('MY_SOTA_REF');
-        m.set('MY_SIG_INFO', p);
+        m.set('MY_SIG_INFO', pk);
         return m;
       });
-      outs.push({ name: makeFileName(date, sota, p, c.jcc, true), records: subRecs });
+      outs.push({ name: makeFileName(date, sota, pk, c.jcc, true), records: subRecs });
     }
   }
   return outs;
@@ -510,7 +597,7 @@ function readCommon() {
 }
 
 // ひな形から QSL MSG を作る（仕様 3.1.1・11）。空の記号は消し、空白を詰める
-function buildQslMsg() {
+function buildQslMsg(tplText) {
   const c = readCommon();
   const val = {
     SOTA: c.sota ? 'SOTA ' + c.sota : '',
@@ -520,7 +607,7 @@ function buildQslMsg() {
     MYCALL: c.station,
     GRID: c.grid,
   };
-  const tpl = $('qslTpl').value.trim() || DEFAULT_QSL_TPL;
+  const tpl = (tplText || $('qslTpl').value).trim() || DEFAULT_QSL_TPL;
   return tpl.replace(/\{(SOTA|POTA|JCC|MYCALL|GRID)\}/gi, (m, k) => val[k.toUpperCase()]).replace(/\s+/g, ' ').trim();
 }
 
@@ -589,22 +676,104 @@ function fillCommonFromTable() {
 
 // 「やめる」で戻すために、開いたときの値を覚えておく
 let commonSnap = null;
-function openCommonDialog() {
-  const dlg = $('commonDlg');
-  if (!state.fileName) return;
-  if (!dlg.open) fillCommonFromTable();
+function takeCommonSnap() {
   commonSnap = {
     vals: Object.fromEntries(COMMON_IDS.map(id => [id, $(id).value])),
     tpl: $('qslTpl').value, auto: $('qslAuto').checked,
     lsTpl: lsGet(QSL_TPL_KEY), lsAuto: lsGet(QSL_AUTO_KEY),
   };
+}
+function openCommonDialog() {
+  const dlg = $('commonDlg');
+  if (!state.fileName) return;
+  if (!dlg.open) { fillCommonFromTable(); initSettings(); }
+  takeCommonSnap();
   const n = state.records.length, ns = targetRows('sel').length;
   $('cTargetAllText').textContent = 'すべてのQSO（' + n + '件）';
   $('cTargetSelText').textContent = '選択中のセルがある行だけ（' + ns + '件）';
   $('cTargetSel').disabled = ns === 0;
   $('cTargetAll').checked = true;
+  refreshSettings();
   if (!dlg.open) dlg.showModal();
   $('c_park1').focus();
+}
+
+// ---- 「ファイルの設定」の ① ファイル ② 直すこと ④ 保存のしかた（仕様 11「開いたあとの画面を1つにまとめる」） ----
+const countHas = (k) => state.records.filter(r => r.has(k)).length;
+// 開くたびに、覚えている値と今のファイルから入れ直す
+function initSettings() {
+  $('cFileName').textContent = state.fileName + '（' + state.records.length + '件）';
+  $('opt_enc').value = state.encoding || 'utf-8';
+  $('encHint').textContent = state.encAuto ? '（自動で見分けました。保存は UTF-8）' : '（保存は UTF-8）';
+  const oo = loadOpenOpts();
+  for (const [id, cntId, key, pref] of [['opt_convertOp', 'cntOp', 'OPERATOR', oo.convertOp], ['opt_dropDateOff', 'cntOff', 'QSO_DATE_OFF', oo.dropDateOff]]) {
+    const n = countHas(key);
+    $(id).disabled = n === 0;
+    $(id).checked = n > 0 && pref;
+    $(cntId).textContent = n ? '（' + n + '件にあります）' : '（このファイルにはありません）';
+  }
+  const so = loadSaveOpts();
+  $('opt_splitDate').checked = so.splitDate;
+  $(so.parkMode === 'join' ? 'opt_parkJoin' : 'opt_parkSub').checked = true;
+  $('opt_sort').checked = oo.sort;
+  $('opt_order').value = fieldOrder().join(', ');
+}
+// 画面で選んでいる保存のしかた
+function dialogSaveOpts() { return { splitDate: $('opt_splitDate').checked, parkMode: $('opt_parkJoin').checked ? 'join' : 'sub' }; }
+// まだ表に入れていない欄の値で作った QSO（作られるファイルの一覧のため）
+function pendingRecords() {
+  const rows = new Set(targetRows($('cTargetSel').checked ? 'sel' : 'all'));
+  const fields = commonFields().map(([id, col]) => [col, $(id).value.trim()]).filter(([, v]) => v);
+  return state.records.map((r, i) => {
+    const m = new Map(r);
+    if (rows.has(i)) for (const [col, v] of fields) m.set(col, v);
+    return m;
+  });
+}
+// まとめ・注意・作られるファイルの一覧を、選んでいるものに合わせる
+function refreshSettings() {
+  const fix = [];
+  if ($('opt_convertOp').checked) fix.push('OPERATOR → STATION_CALLSIGN');
+  if ($('opt_dropDateOff').checked) fix.push('QSO_DATE_OFF を削除');
+  $('fixSum').textContent = '― ' + (fix.join('・') || 'なし');
+  const so = dialogSaveOpts();
+  $('saveSum').textContent = '― ' + saveRuleText(so) + '・' + ($('opt_sort').checked ? '整列する' : '整列しない');
+  const jw = $('joinWarn');
+  jw.hidden = so.parkMode !== 'join';
+  jw.textContent = '⚠ ' + JOIN_WARN;
+  const ul = $('cPreview');
+  ul.textContent = '';
+  if (!state.records.length) return;
+  for (const o of planOutputs({ records: pendingRecords(), saveOpts: so })) {
+    const li = document.createElement('li');
+    li.textContent = o.name + '（' + o.records.length + '件）';
+    ul.appendChild(li);
+  }
+}
+
+// ② の直しを表に入れる（OPERATOR → STATION_CALLSIGN・QSO_DATE_OFF の削除）。列もそれに合わせる
+function applyFixes(fix) {
+  const oldKey = state.stationKey;
+  state.records = state.records.map(r => autoConvert(r, fix));
+  if (fix.convertOp && oldKey === 'OPERATOR') state.stationKey = 'STATION_CALLSIGN';
+  const has = (k) => state.records.some(r => r.has(k));
+  let cols = state.cols.map(c => (c === oldKey ? state.stationKey : c));
+  cols = cols.filter((c, i) => cols.indexOf(c) === i && (isFixedCol(c) || has(c)));
+  for (const r of state.records) for (const k of r.keys()) if (!cols.includes(k)) cols.push(k);
+  state.cols = cols;
+  state.dirty = true;
+}
+
+// 選んだ文字コードで読み直す（表の変更は消える。保存していなければ確かめる）
+async function rereadFile() {
+  if (!state.file) return;
+  if (await openFile(state.file, { enc: $('opt_enc').value, convertOp: false, dropDateOff: false, sort: state.sortFields })) {
+    fillCommonFromTable();
+    initSettings();
+    takeCommonSnap();
+    refreshSettings();
+  }
+  $('rereadBtn').disabled = $('opt_enc').value === state.encoding;
 }
 
 function closeCommonDialog(apply) {
@@ -614,6 +783,20 @@ function closeCommonDialog(apply) {
   commonSnap = null;
   if (apply) {
     const settingsChanged = snap && ['c_park2', 'c_park3', 'c_jcc'].some(id => snap.vals[id] !== $(id).value);
+    // ② 直すこと（押せないものは、覚えている値を変えない）
+    const prev = loadOpenOpts();
+    const pick = (id, old) => ($(id).disabled ? old : $(id).checked);
+    const fix = { convertOp: !$('opt_convertOp').disabled && $('opt_convertOp').checked, dropDateOff: !$('opt_dropDateOff').disabled && $('opt_dropDateOff').checked };
+    if (fix.convertOp || fix.dropDateOff) applyFixes(fix);
+    saveOpenOpts({ convertOp: pick('opt_convertOp', prev.convertOp), dropDateOff: pick('opt_dropDateOff', prev.dropDateOff), sort: $('opt_sort').checked, enc: 'auto' });
+    // ④ 保存のしかた
+    saveSaveOpts(dialogSaveOpts());
+    state.sortFields = $('opt_sort').checked;
+    const list = parseOrder($('opt_order').value);
+    // 初めの順と同じなら覚えない（初めの順を変えたときに、そちらが使われるように。仕様 11）
+    if (!list.length || list.join(',') === ORDER.join(',')) { try { localStorage.removeItem(FIELD_ORDER_KEY); } catch (e) { /* なし */ } }
+    else lsSet(FIELD_ORDER_KEY, list.join(', '));
+    // ③ 共通項目
     applyCommon($('cTargetSel').checked ? 'sel' : 'all');
     if (settingsChanged) state.dirty = true;
   } else if (snap) {
@@ -653,7 +836,7 @@ function orderColumns(list) {
 function saveColumnOrder() { lsSet(TABLE_COLS_KEY, state.cols.map(normCol).join(', ')); }
 // 「列の並びを戻す」: 決まった列は初めの順、ファイルにだけある列はその後ろ（今の順のまま）
 function resetColumnOrder() {
-  try { localStorage.removeItem(TABLE_COLS_KEY); } catch (e) { /* 覚えられなくても動く */ }
+  try { localStorage.removeItem(TABLE_COLS_KEY); localStorage.removeItem(COL_W_KEY); } catch (e) { /* 覚えられなくても動く */ }
   const fixed = withStation(TABLE_ORDER);
   state.cols = fixed.concat(state.cols.filter(c => !fixed.includes(c)));
   renderTable();
@@ -668,13 +851,81 @@ function moveColumn(from, to) {
   renderTable();
 }
 
+// ---- 列の幅（仕様 11。列名の右の端をドラッグ。列名ごとにブラウザーが覚える） ----
+const COL_W_KEY = 'adifBulkEditor.colWidths';
+const COL_MIN_W = 40;
+function loadColWidths() {
+  try { const o = JSON.parse(lsGet(COL_W_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; }
+}
+function saveColWidths(o) {
+  if (Object.keys(o).length) lsSet(COL_W_KEY, JSON.stringify(o));
+  else { try { localStorage.removeItem(COL_W_KEY); } catch (e) { /* なし */ } }
+}
+// セルの欄の初めの幅（文字数）
+function cellSize(col, v) { return Math.max(4, Math.min(48, v.length + 1, col === 'QSLMSG' ? 48 : 16)); }
+// c 番目の列の幅を w px にする（0 なら初めの幅）
+function applyColWidth(c, w) {
+  const wrap = $('tableWrap');
+  const th = wrap.querySelector('th.colhead[data-c="' + c + '"]');
+  if (!th) return;
+  for (const k of ['width', 'minWidth', 'maxWidth']) th.style[k] = w ? w + 'px' : '';
+  th.classList.toggle('sized', !!w);
+  for (const td of wrap.querySelectorAll('td[data-c="' + c + '"]')) {
+    const inp = td.querySelector('input');
+    if (!inp) continue;
+    inp.size = w ? 1 : cellSize(state.cols[c], inp.value);
+    inp.style.minWidth = w ? '0' : '';
+  }
+}
+const colResize = { c: -1, x0: 0, w0: 0, w: 0 };
+function startColResize(c, x) {
+  const th = $('tableWrap').querySelector('th.colhead[data-c="' + c + '"]');
+  if (!th) return;
+  colResize.c = c; colResize.x0 = x; colResize.w0 = colResize.w = th.getBoundingClientRect().width;
+  th.querySelector('.colgrip').classList.add('on');
+  $('tableWrap').classList.add('colresize');
+}
+function onColResizeMove(e) {
+  if (colResize.c < 0) return;
+  e.preventDefault();
+  colResize.w = Math.max(COL_MIN_W, Math.round(colResize.w0 + e.clientX - colResize.x0));
+  applyColWidth(colResize.c, colResize.w);
+}
+function endColResize() {
+  if (colResize.c < 0) return;
+  const col = state.cols[colResize.c];
+  const g = $('tableWrap').querySelector('.colgrip.on');
+  if (g) g.classList.remove('on');
+  $('tableWrap').classList.remove('colresize');
+  // 動かしたときだけ覚える（クリック・ダブルクリックだけなら覚えない）
+  if (col && colResize.w !== colResize.w0) { const o = loadColWidths(); o[normCol(col)] = colResize.w; saveColWidths(o); }
+  colResize.c = -1;
+}
+// 端のダブルクリック: 初めの幅（中身に合わせた幅）に戻す
+function resetColWidth(c) {
+  const col = state.cols[c];
+  if (!col) return;
+  const o = loadColWidths();
+  delete o[normCol(col)];
+  saveColWidths(o);
+  applyColWidth(c, 0);
+}
+
 function renderTable() {
   const wrap = $('tableWrap');
   wrap.textContent = '';
   if (!state.records.length) {
     const d = document.createElement('div');
     d.id = 'empty';
-    d.textContent = state.fileName ? 'QSOがありません。「＋ 行を追加」で足せます' : 'ADIFファイルを開くと、ここにQSOの一覧が出ます';
+    d.textContent = state.fileName ? 'QSOがありません。' : 'ADIFファイルを開くと、ここにQSOの一覧が出ます';
+    // 0件のときは右クリックする所が無いので、行を足すボタンを出す（仕様 11）
+    if (state.fileName) {
+      const b = document.createElement('button');
+      b.id = 'firstRowBtn';
+      b.textContent = '1行目を追加';
+      b.addEventListener('click', addRow);
+      d.appendChild(b);
+    }
     wrap.appendChild(d);
     updateFooter();
     return;
@@ -690,6 +941,10 @@ function renderTable() {
       th.dataset.c = k - 1;
       th.className = 'colhead';
       th.title = 'クリックでこの列をすべて選択（Shift で範囲、Ctrl で追加・解除）。左右にドラッグで列を移動。右クリックでメニュー（まとめて入力・列の追加・削除）';
+      const g = document.createElement('span');
+      g.className = 'colgrip';
+      g.title = 'ドラッグで列の幅を変えます（ダブルクリックで元の幅）';
+      th.appendChild(g);
     }
     hr.appendChild(th);
   });
@@ -708,7 +963,7 @@ function renderTable() {
       const inp = document.createElement('input');
       inp.type = 'text';
       inp.value = rec.get(col) || '';
-      inp.size = Math.max(4, Math.min(48, inp.value.length + 1, col === 'QSLMSG' ? 48 : 16));
+      inp.size = cellSize(col, inp.value);
       inp.setAttribute('aria-label', (i + 1) + '行目 ' + col);
       inp.addEventListener('input', () => setCellValue(i, c, inp.value, false));
       inp.addEventListener('keydown', (e) => {
@@ -724,6 +979,9 @@ function renderTable() {
     });
   });
   wrap.appendChild(table);
+  // 覚えている列の幅
+  const widths = loadColWidths();
+  cols.forEach((col, c) => { const w = widths[normCol(col)]; if (w > 0) applyColWidth(c, Math.max(COL_MIN_W, w)); });
   clearSelection();
   updateFooter();
 }
@@ -838,6 +1096,13 @@ function pickHeader(kind, i, e) {
 function onTableMouseDown(e) {
   if (e.button !== 0) return;
   const t = e.target;
+  // 列名の右の端 → 列の幅を変える（列の選択・移動はしない）
+  const grip = t.closest('.colgrip');
+  if (grip) {
+    e.preventDefault();
+    if (e.detail < 2) startColResize(+grip.parentElement.dataset.c, e.clientX);
+    return;
+  }
   // 列の見出し → その列をすべて選択（Shift で範囲、Ctrl で足す・外す）
   const th = t.closest('th.colhead');
   if (th) {
@@ -1321,11 +1586,6 @@ function askNewColumn(where) {
   });
 }
 
-// 「＋ 列を追加」で足す場所: 列を1つだけ丸ごと選んでいればその右、そうでなければいちばん右
-function colAddPlace() {
-  const fc = fullCols();
-  return fc.length === 1 ? { at: fc[0] + 1, where: '選んでいる列「' + state.cols[fc[0]] + '」の右' } : { at: state.cols.length, where: 'いちばん右' };
-}
 // 項目名を聞いて、place.at の位置（左から何番目）に列を足す
 async function addColumnAt(place) {
   const r = await askNewColumn(place.where);
@@ -1391,18 +1651,25 @@ function updateFooter() {
   $('saveBtn').disabled = !outs.length;
   $('commonBtn').disabled = !loaded;
   $('colResetBtn').disabled = !loaded;
-  $('addRowBtn').disabled = !loaded;
-  $('addColBtn').disabled = !loaded;
   // 表に入らない保存の設定（公園2・3・JCC/JCG）を見せて、忘れないようにする（仕様 11）
   const c = readCommon();
   const ss = $('saveSettings');
   ss.hidden = !loaded;
   ss.textContent = '保存の設定 ― 公園2・3（2fer・3fer）: ' + (c.subParks.join('・') || 'なし') +
-    '　JCC/JCG: ' + (c.jcc || 'なし') + '（「共通項目」で変えられます）';
+    '　JCC/JCG: ' + (c.jcc || 'なし') + '（「設定」で変えられます）';
+  $('outRule').textContent = saveRuleText(loadSaveOpts()) + '。名前は「日付-POTA-公園-SOTA-山頂-JCC.adi」';
+}
+
+// 分け方の説明（保存の欄と、設定の画面のまとめ）
+function saveRuleText(so) {
+  return (so.splitDate ? '日付ごとにファイルを分け' : '日付では分けず') + '、2fer・3fer は' +
+    (so.parkMode === 'join' ? '1つのファイルにまとめる（POTA ではエラーの可能性）' : '公園ごと（公園2・3は sub 付き）');
 }
 
 // ===================== 開く =====================
-async function openFile(file, opts = loadOpenOpts()) {
+// opts: enc（'auto'・'utf-8'・'shift_jis'）と、開いたときにすぐ直すこと（convertOp・dropDateOff。画面から開くときは直さず、
+// 「ファイルの設定」の「表に反映」で直す）、sort（保存のときに整列するか。無ければ覚えている値）
+async function openFile(file, opts = {}) {
   if (state.dirty) {
     const ans = await showDialog('保存していない変更があります', ['別のファイルを開くと、今の変更は消えます。開きますか？'],
       [['cancel', 'やめる'], ['ok', '開く', true]]);
@@ -1411,6 +1678,8 @@ async function openFile(file, opts = loadOpenOpts()) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const enc = opts.enc === 'utf-8' || opts.enc === 'shift_jis' ? opts.enc : detectEncoding(bytes);
   state.encoding = enc;
+  state.encAuto = !(opts.enc === 'utf-8' || opts.enc === 'shift_jis');
+  state.file = file;
   const raw = parseAdif(bytes, enc);
   // ADIF ではないファイル（QSO が無く、<EOH> も <EOR> も無い）は開かずに知らせる。今開いている表はそのまま（仕様 11）
   if (!raw.length && !/<\s*(eoh|eor)\s*>/i.test(new TextDecoder(enc).decode(bytes))) {
@@ -1423,7 +1692,7 @@ async function openFile(file, opts = loadOpenOpts()) {
   // 先頭の QSO の MY_SIG_INFO（カンマでつながっていれば全部の公園）。自動変換で1つ目にそろえる前に取っておく
   state.fileParks = raw.length ? (raw[0].get('MY_SIG_INFO') || '').split(',').map(s => s.trim()).filter(Boolean) : [];
   state.records = raw.map(r => autoConvert(r, opts));
-  state.sortFields = opts.sort;
+  state.sortFields = opts.sort === undefined ? loadOpenOpts().sort : !!opts.sort;
   // 「Station Callsign or Operator」欄の行き先: 切り替えないときは、ファイルに STATION_CALLSIGN が無く OPERATOR があれば OPERATOR（仕様 11）
   const has = (k) => state.records.some(r => r.has(k));
   state.stationKey = (!opts.convertOp && !has('STATION_CALLSIGN') && has('OPERATOR')) ? 'OPERATOR' : 'STATION_CALLSIGN';
@@ -1460,7 +1729,8 @@ function initCommonOnOpen() {
   $('qslAuto').checked = loadQslAuto();
   const recs = state.records;
   const qsl = recs.length ? (recs[0].get('QSLMSG') || '') : '';
-  if ($('qslAuto').checked && qsl && qsl !== buildQslMsg()) $('qslAuto').checked = false;
+  // 前の版の初めのひな形（SOTA が先）で作った文も、自動の文として扱う（仕様 11）
+  if ($('qslAuto').checked && qsl && qsl !== buildQslMsg() && qsl !== buildQslMsg(OLD_QSL_TPL)) $('qslAuto').checked = false;
   fillCommonFromTable();
 }
 
@@ -1500,6 +1770,7 @@ async function save() {
 }
 
 // 保存の前の確認。ファイル名を1つずつ直せる。直した名前の配列を返す（やめたら null）
+const JOIN_WARN = 'POTA のサイトでは、アップロードするとエラーになる可能性があります（POTA は公園ごとに別のログを出す決まりです）。';
 function fixName(n) {
   n = n.trim().replace(/[\\/:*?"<>|]/g, '-');
   if (n && !/\.(adi|adif)$/i.test(n)) n += '.adi';
@@ -1535,7 +1806,14 @@ function askFileNames(outs) {
       const wp = document.createElement('p');
       wp.className = 'warn';
       wp.textContent = '⚠ ' + o.name + ' に、' + o.mixed.join('・') + 'が2つ以上入っています。'
-        + 'このツールは日付ごとにしか分けません。場所ごとに分けるときは、場所ごとのログを別々に開いて保存してください。';
+        + 'このツールは公園・山ごとには分けません。場所ごとに分けるときは、場所ごとのログを別々に開いて保存してください。';
+      body.appendChild(wp);
+    }
+    for (const o of outs) {
+      if (!o.joined) continue;
+      const wp = document.createElement('p');
+      wp.className = 'warn';
+      wp.textContent = '⚠ ' + o.name + ' は、公園を「' + o.joined.join(',') + '」のようにつなげて1つにまとめています。' + JOIN_WARN;
       body.appendChild(wp);
     }
     const err = document.createElement('p');
@@ -1597,119 +1875,9 @@ function showDialog(title, lines, buttons) {
   });
 }
 
-// 開くときの選択の画面（チェックボックス3つ）。file があればドロップしたファイル。選んだ値を返す（やめたら null）
-function askOpenOpts(file) {
-  return new Promise((resolve) => {
-    const dlg = $('dlg');
-    const cur = loadOpenOpts();
-    $('dlgTitle').textContent = file ? 'ADIFを開く: ' + file.name : 'ADIFを開く';
-    const body = $('dlgBody');
-    body.textContent = '';
-    const box = document.createElement('div');
-    box.className = 'opts';
-    const items = [
-      ['convertOp', '項目名 OPERATOR を STATION_CALLSIGN に変える（中のコールサインはそのまま）',
-        'STATION_CALLSIGN がすでにあるときは変えません（OPERATOR も残します。同じコールサインなら OPERATOR は消します）'],
-      ['dropDateOff', 'QSO_DATE_OFF を削除する'],
-      ['sort', '項目を整列する（保存するファイルの各QSOの中の項目を、下の並び順にそろえる）',
-        'ADIF では項目の順番に決まりはありません（アップロード先はどの順でも読めます）。読みやすさ・好みのための並べ替えです。QSO の順番や中身は変わりません'],
-    ];
-    const checks = {};
-    for (const [key, text, note] of items) {
-      const label = document.createElement('label');
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.id = 'opt_' + key;
-      cb.checked = cur[key];
-      checks[key] = cb;
-      const span = document.createElement('span');
-      span.textContent = text;
-      if (note) {
-        const sm = document.createElement('small');
-        sm.className = 'optnote';
-        sm.textContent = note;
-        span.append(document.createElement('br'), sm);
-      }
-      label.append(cb, span);
-      box.appendChild(label);
-    }
-    // 整列するときの並び順（仕様 11）
-    const ordBox = document.createElement('div');
-    ordBox.className = 'ordbox';
-    const ordLabel = document.createElement('label');
-    ordLabel.htmlFor = 'opt_order';
-    ordLabel.textContent = '並び順（整列するとき。項目名をカンマか空白で区切る。書いていない項目は後ろに元の順で並びます）';
-    const ord = document.createElement('textarea');
-    ord.id = 'opt_order';
-    ord.rows = 3;
-    ord.spellcheck = false;
-    ord.value = fieldOrder().join(', ');
-    const ordReset = document.createElement('button');
-    ordReset.type = 'button';
-    ordReset.id = 'opt_orderReset';
-    ordReset.textContent = '初めの順に戻す';
-    ordReset.addEventListener('click', () => { ord.value = ORDER.join(', '); });
-    ordBox.append(ordLabel, ord, ordReset);
-    box.appendChild(ordBox);
-    // 文字コード（仕様 11）
-    const encRow = document.createElement('label');
-    encRow.className = 'encrow';
-    const encText = document.createElement('span');
-    encText.textContent = '文字コード';
-    const encSel = document.createElement('select');
-    encSel.id = 'opt_enc';
-    for (const [v, t] of [['auto', '自動で見分ける（UTF-8 か Shift_JIS）'], ['utf-8', 'UTF-8'], ['shift_jis', 'Shift_JIS（ターボ HAMLOG など）']]) {
-      const op = document.createElement('option');
-      op.value = v; op.textContent = t;
-      encSel.appendChild(op);
-    }
-    encSel.value = cur.enc;
-    encRow.append(encText, encSel);
-    box.appendChild(encRow);
-    body.appendChild(box);
-    const hint = document.createElement('p');
-    hint.className = 'hint';
-    hint.textContent = 'チェック・並び順・文字コードは、このブラウザーが覚えておきます（次に開くときも同じ）。';
-    body.appendChild(hint);
-    const bb = $('dlgBtns');
-    bb.textContent = '';
-    let done = false;
-    const finish = (ok) => {
-      if (done) return;
-      done = true;
-      let o = null;
-      if (ok) {
-        o = { convertOp: checks.convertOp.checked, dropDateOff: checks.dropDateOff.checked, sort: checks.sort.checked, enc: $('opt_enc').value };
-        saveOpenOpts(o);
-        const list = parseOrder($('opt_order').value);
-        // 初めの順と同じなら覚えない（初めの順を変えたときに、そちらが使われるように。仕様 11）
-        if (!list.length || list.join(',') === ORDER.join(',')) {
-          try { localStorage.removeItem(FIELD_ORDER_KEY); } catch (e) { /* 覚えられなくても開く */ }
-        } else lsSet(FIELD_ORDER_KEY, list.join(', '));
-      }
-      dlg.onclose = null;
-      if (dlg.open) dlg.close();
-      resolve(o);
-    };
-    const cancel = document.createElement('button');
-    cancel.textContent = 'やめる';
-    cancel.addEventListener('click', () => finish(false));
-    const go = document.createElement('button');
-    go.className = 'primary';
-    go.id = 'optGo';
-    go.textContent = file ? '開く' : 'ファイルを選ぶ';
-    go.addEventListener('click', () => finish(true));
-    bb.append(cancel, go);
-    dlg.onclose = () => { if (!dlg.open) finish(false); }; // Esc キーで閉じたとき（前の画面の遅れた知らせは、開いている間は無視）
-    dlg.showModal();
-    go.focus();
-  });
-}
-
 // ===================== イベント =====================
-$('openBtn').addEventListener('click', async () => {
-  if (await askOpenOpts(null)) $('fileInput').click();
-});
+// 「ADIFを開く」→ ファイルを選ぶ → すぐ読み、「ファイルの設定」を出す（仕様 11）
+$('openBtn').addEventListener('click', () => $('fileInput').click());
 $('fileInput').addEventListener('change', (e) => {
   const f = e.target.files[0];
   if (f) openAndAsk(f);
@@ -1756,12 +1924,19 @@ $('applyBtn').addEventListener('click', () => closeCommonDialog(true));
 $('commonCancel').addEventListener('click', () => closeCommonDialog(false));
 // Esc で閉じるときは「やめる」と同じ
 $('commonDlg').addEventListener('cancel', (e) => { e.preventDefault(); closeCommonDialog(false); });
-$('addRowBtn').addEventListener('click', addRow);
-$('addColBtn').addEventListener('click', () => addColumnAt(colAddPlace()));
+// 欄・チェックを変えたら、まとめと作られるファイルの一覧を作り直す
+$('commonDlg').addEventListener('input', refreshSettings);
+$('commonDlg').addEventListener('change', refreshSettings);
+$('opt_orderReset').addEventListener('click', () => { $('opt_order').value = ORDER.join(', '); });
+$('opt_enc').addEventListener('change', () => { $('rereadBtn').disabled = $('opt_enc').value === state.encoding; });
+$('rereadBtn').addEventListener('click', rereadFile);
 $('tableWrap').addEventListener('mousedown', onTableMouseDown);
 window.addEventListener('mousemove', onDragMove);
 window.addEventListener('mouseup', endDrag);
 window.addEventListener('mousemove', onColDragMove);
+window.addEventListener('mousemove', onColResizeMove);
+window.addEventListener('mouseup', endColResize);
+$('tableWrap').addEventListener('dblclick', (e) => { const g = e.target.closest('.colgrip'); if (g) resetColWidth(+g.parentElement.dataset.c); });
 window.addEventListener('mouseup', () => endColDrag(false));
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape') endColDrag(true); });
 window.addEventListener('blur', () => endColDrag(true));
@@ -1796,7 +1971,7 @@ window.addEventListener('drop', (e) => {
   dragDepth = 0;
   document.body.classList.remove('dragging');
   const f = e.dataTransfer && e.dataTransfer.files[0];
-  if (f) askOpenOpts(f).then(o => { if (o) openAndAsk(f, o); });
+  if (f) openAndAsk(f);
 });
 window.addEventListener('beforeunload', (e) => { if (state.dirty) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -1838,7 +2013,12 @@ function setTableHeight(h) {
 // 覚えている値（初期値: 分けない・元のファイル名・いつものひな形）
 // 分け方・ファイル名の選択は 2026-11-18 になくした（いつも分けて決まりの形）。前に覚えた値を消す
 try { localStorage.removeItem('adifBulkEditor.split'); localStorage.removeItem('adifBulkEditor.nameMode'); } catch (e) { /* なし */ }
+if (lsGet('adifBulkEditor.qslTplV2') !== '1') {
+  if (lsGet(QSL_TPL_KEY) === OLD_QSL_TPL) { try { localStorage.removeItem(QSL_TPL_KEY); } catch (e) { /* なし */ } }
+  lsSet('adifBulkEditor.qslTplV2', '1');
+}
 { const t = lsGet(QSL_TPL_KEY); $('qslTpl').value = t === null ? DEFAULT_QSL_TPL : t; }
+updateFooter(); // 保存の欄の分け方の説明を、開く前から出す
 // スマホ・パソコンにインストールでき、電波が無くても開けるようにする（sw.js。仕様 11）。
 // ファイルをダブルクリックで開いたとき（file:）と、テストのページの中（iframe）では使わない
 if ('serviceWorker' in navigator && location.protocol !== 'file:' && window.top === window) {

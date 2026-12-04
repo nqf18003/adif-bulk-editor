@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ADIF一括変換ツール（POTA&amp;SOTA）</title>
+<title>ADIF編集ツール（POTA&amp;SOTA）</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <meta name="theme-color" content="#1d2733">
@@ -122,6 +122,8 @@
   #rowMenu button { border: 0; border-radius: 4px; text-align: left; padding: 7px 12px; background: transparent; }
   #rowMenu button:hover:not(:disabled), #rowMenu button:focus-visible { background: var(--head-bg); outline: none; }
   #rowMenu button.danger { color: var(--danger); }
+  #dlgBody li.warn { color: var(--danger); font-weight: 700; }
+  .undobtns { display: inline-flex; gap: 4px; }
   footer { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
   footer .savebtns { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
   #outList { color: var(--muted); font-size: 12px; margin: 6px 0 0; padding-left: 18px; }
@@ -167,7 +169,7 @@
 <div id="drop">ここにADIFファイルを放してください</div>
 
 <header>
-  <h1>ADIF一括変換ツール（POTA&amp;SOTA）</h1>
+  <h1>ADIF編集ツール（POTA&amp;SOTA）</h1>
   <button id="openBtn" class="primary">ADIFを開く</button>
   <input type="file" id="fileInput" accept=".adi,.adif,.txt" hidden>
   <span id="fileName">ファイルを選ぶか、この画面にドラッグ＆ドロップしてください</span>
@@ -307,13 +309,18 @@
 
 <section class="panel">
   <div class="fillbar">
+    <span class="undobtns">
+      <button id="undoBtn" disabled title="元に戻す（Ctrl+Z）">↶ 元に戻す</button>
+      <button id="redoBtn" disabled title="やり直す（Ctrl+Y）">↷ やり直す</button>
+    </span>
     <span id="selInfo">セルを選んでください</span>
     <button id="clearSelBtn" disabled>選択を解除</button>
     <button id="colResetBtn" disabled title="列名のドラッグで変えた列の並びと幅を、初めに戻します">列の並び・幅を戻す</button>
     <!-- 「POTA&SOTA設定」は「列の並び・幅を戻す」の右隣（2026-12-04 ユーザーの希望） -->
     <button id="commonBtn" disabled title="コールサイン・公園・山・JCC/JCG・QSL MSG など、全部の交信に同じ値を入れる画面を開きます">POTA&amp;SOTA設定</button>
     <span class="hint">ドラッグ・Shift+クリックで範囲、Ctrl+クリックで1つずつ追加、列名・行番号のクリックで列・行ごと（列名・行番号も Shift・Ctrl で複数）。
-      セル・列名・行番号を<b>右クリック</b>すると、まとめて文字を入れる・行や列を足す・消すのメニューが出ます（ブラウザーのメニューは Shift+右クリック）。全角の英数字は半角に直します。
+      セル・列名・行番号を<b>右クリック</b>すると、まとめて文字を入れる・行や列を足す・消す・項目名を変えるのメニューが出ます（ブラウザーのメニューは Shift+右クリック）。全角の英数字は半角に直します。
+      まちがえたら「元に戻す」（Ctrl+Z）。
       列名を左右に<b>ドラッグ</b>すると列を移せます。列名の右の端をドラッグすると幅を変えられます（表の見た目だけ）</span>
   </div>
   <div class="tablewrap" id="tableWrap"><div id="empty">ADIFファイルを開くと、ここにQSOの一覧が出ます</div></div>
@@ -329,6 +336,7 @@
   <button id="menuRowBelow" role="menuitem">下に行を追加</button>
   <button id="menuColLeft" role="menuitem">左に列を追加…</button>
   <button id="menuColRight" role="menuitem">右に列を追加…</button>
+  <button id="menuColRename" role="menuitem">項目名を変える…</button>
   <button id="menuColDel" role="menuitem" class="danger">選択した列（項目）を削除…</button>
   <button id="rowMenuDel" role="menuitem" class="danger">選択した交信を削除…</button>
 </div>
@@ -342,9 +350,9 @@
 <script>
 'use strict';
 // ===================== 定数 =====================
-// アプリの名前（2026-12-04 に「ADIF一括編集ツール（ADIF Bulk Editor）」から変えた。仕様 11）。覚えている値の名前（adifBulkEditor.…）は変えない
-const TOOL_NAME = 'ADIF Bulk Converter (POTA & SOTA)';
-const PROGRAM_ID = 'ADIFBulkConverter';
+// アプリの名前（2026-12-04 に「ADIF一括編集ツール（ADIF Bulk Editor）」→「ADIF一括変換ツール」→「ADIF編集ツール」と変えた。仕様 11）。覚えている値の名前（adifBulkEditor.…）は変えない
+const TOOL_NAME = 'ADIF Editor (POTA & SOTA)';
+const PROGRAM_ID = 'ADIFEditor';
 const PROGRAM_VERSION = '1.0.0';
 const NL = '\r\n';
 // 初めの並び順（表の列と、保存するファイルの「項目を整列する」の両方。仕様 11「初めの並び順を変える」2026-12-04）
@@ -721,7 +729,10 @@ function closeCommonDialog(apply) {
   commonSnap = null;
   if (apply) {
     const settingsChanged = snap && ['c_park2', 'c_park3', 'c_jcc'].some(id => snap.vals[id] !== $(id).value);
-    applyCommon($('cTargetSel').checked ? 'sel' : 'all');
+    // 元に戻すための控え（公園2・3・JCC/JCG は画面を開く前の値）。何か変わったときだけ積む
+    const before = takeUndoSnap(snap ? snap.vals : undefined);
+    const changed = applyCommon($('cTargetSel').checked ? 'sel' : 'all');
+    if (changed || settingsChanged) pushUndo(before);
     if (settingsChanged) state.dirty = true;
   } else if (snap) {
     // やめる: 欄・ひな形・「自動で作る」を開く前に戻す（覚えている値も）
@@ -831,11 +842,63 @@ function closeSaveDialog(ok) {
   updateFooter();
 }
 
+// ===================== 元に戻す・やり直す（仕様 11「名前・項目名の変更・アップロードに要る列の削除・元に戻す」） =====================
+// 変える前に表の中身（QSO・列の並び・公園2・3・JCC/JCG）を控えておく。50 回まで
+const UNDO_MAX = 50;
+const undoStack = [], redoStack = [];
+const SAVE_SETTING_IDS = ['c_park2', 'c_park3', 'c_jcc'];
+// 今の中身の控え。vals で公園2・3・JCC/JCG の値を差し替えられる（「表に反映」は欄を書き換えたあとに控えるため）
+function takeUndoSnap(vals) {
+  return {
+    records: state.records.map(r => new Map(r)),
+    cols: state.cols.slice(),
+    vals: Object.fromEntries(SAVE_SETTING_IDS.map(id => [id, vals && id in vals ? vals[id] : $(id).value])),
+  };
+}
+// 変える直前に呼ぶ。snap を渡せば、それを控える
+function pushUndo(snap) {
+  if (!state.fileName) return;
+  undoStack.push(snap || takeUndoSnap());
+  if (undoStack.length > UNDO_MAX) undoStack.shift();
+  redoStack.length = 0;
+  updateUndoButtons();
+}
+function clearUndo() { undoStack.length = 0; redoStack.length = 0; updateUndoButtons(); }
+function restoreSnap(s) {
+  state.records = s.records.map(r => new Map(r));
+  state.cols = s.cols.slice();
+  for (const id of SAVE_SETTING_IDS) $(id).value = s.vals[id];
+  if (lsGet(TABLE_COLS_KEY) !== null) saveColumnOrder();
+  state.dirty = true;
+  cellEditing = null;
+  renderTable();
+}
+function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(takeUndoSnap());
+  restoreSnap(undoStack.pop());
+  updateUndoButtons();
+}
+function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(takeUndoSnap());
+  restoreSnap(redoStack.pop());
+  updateUndoButtons();
+}
+function updateUndoButtons() {
+  $('undoBtn').disabled = !undoStack.length;
+  $('redoBtn').disabled = !redoStack.length;
+  $('undoBtn').title = '元に戻す（Ctrl+Z）' + (undoStack.length ? '　あと ' + undoStack.length + ' 回' : '');
+  $('redoBtn').title = 'やり直す（Ctrl+Y）' + (redoStack.length ? '　あと ' + redoStack.length + ' 回' : '');
+}
+// 1つのセルに続けて打った分は1回として控える（セルを離れたら次の回）
+let cellEditing = null;
+
 // ===================== 表 =====================
 function columns() { return state.cols; }
 
 // ---- 表の列の並び（仕様 11「列（項目）の削除と、列のドラッグでの移動」） ----
-// 消せない項目（LoTW・POTA・SOTA に要る。日付はファイルの分け方と名前にも使う）
+// アップロードに要る項目（LoTW・POTA・SOTA。日付はファイルの分け方と名前にも使う）。2026-12-04 から消せるが、消すときに赤字で知らせる
 const KEEP_COLS = ['CALL', 'QSO_DATE', 'TIME_ON', 'BAND', 'MODE'];
 const TABLE_COLS_KEY = 'adifBulkEditor.tableColumns';
 // 決まった列（表にいつも出る列）か
@@ -866,13 +929,16 @@ function saveColumnOrder() { lsSet(TABLE_COLS_KEY, state.cols.map(normCol).join(
 function resetColumnOrder() {
   try { localStorage.removeItem(TABLE_COLS_KEY); localStorage.removeItem(COL_W_KEY); } catch (e) { /* 覚えられなくても動く */ }
   const fixed = withStation(TABLE_ORDER);
-  state.cols = fixed.concat(state.cols.filter(c => !fixed.includes(c)));
+  const cols = fixed.concat(state.cols.filter(c => !fixed.includes(c)));
+  if (cols.join() !== state.cols.join()) pushUndo(); // 並びが変わるときだけ控える（幅は戻さない）
+  state.cols = cols;
   renderTable();
 }
 // 列を from から to（移したあとの位置）へ移す
 function moveColumn(from, to) {
   const cols = state.cols;
   if (from === to || from < 0 || from >= cols.length) return;
+  pushUndo();
   const [c] = cols.splice(from, 1);
   cols.splice(Math.max(0, Math.min(to, cols.length)), 0, c);
   saveColumnOrder();
@@ -1002,7 +1068,7 @@ function renderTable() {
     if (k >= 1 && k <= cols.length) {
       th.dataset.c = k - 1;
       th.className = 'colhead';
-      th.title = 'クリックでこの列をすべて選択（Shift で範囲、Ctrl で追加・解除）。左右にドラッグで列を移動。右クリックでメニュー（まとめて入力・列の追加・削除）';
+      th.title = 'クリックでこの列をすべて選択（Shift で範囲、Ctrl で追加・解除）。左右にドラッグで列を移動。右クリックでメニュー（まとめて入力・列の追加・削除・項目名の変更）';
       const g = document.createElement('span');
       g.className = 'colgrip';
       g.title = 'ドラッグで列の幅を変えます（ダブルクリックで元の幅）';
@@ -1027,7 +1093,11 @@ function renderTable() {
       inp.value = rec.get(col) || '';
       inp.size = 1; // 幅は列名の幅で決める（applyColWidth）
       inp.setAttribute('aria-label', (i + 1) + '行目 ' + col);
-      inp.addEventListener('input', () => setCellValue(i, c, inp.value, false));
+      inp.addEventListener('input', () => {
+        if (cellEditing !== inp) { pushUndo(); cellEditing = inp; } // このセルに打ち始めたときだけ控える
+        setCellValue(i, c, inp.value, false);
+      });
+      inp.addEventListener('blur', () => { if (cellEditing === inp) cellEditing = null; });
       inp.addEventListener('change', () => refitColumn(c)); // 確定したら列の幅を中身に合わせる
       inp.addEventListener('keydown', (e) => {
         // Ctrl+Enter: 今のセルの文字を、選択しているすべてのセルに入れる（Excel と同じ）
@@ -1420,31 +1490,27 @@ function fullCols() {
 // メニューの「列（項目）を削除…」の中身（押せないときは理由）
 function deleteColsButton() {
   const cs = fullCols().map(c => state.cols[c]);
-  const can = cs.filter(c => !KEEP_COLS.includes(c));
   if (!cs.length) return null;
-  return {
-    label: can.length > 1 ? '選択した' + can.length + 'つの列（項目）を削除…' : '選択した列（項目）を削除…',
-    disabled: !can.length,
-    note: can.length ? '' : KEEP_COLS.join('・') + ' は削除できません（アップロードに要るため）',
-  };
+  return { label: cs.length > 1 ? '選択した' + cs.length + 'つの列（項目）を削除…' : '選択した列（項目）を削除…', disabled: false, note: '' };
 }
 async function deleteSelectedColumns() {
-  const all = fullCols().map(c => state.cols[c]);
-  const cols = all.filter(c => !KEEP_COLS.includes(c));
-  const kept = all.filter(c => KEEP_COLS.includes(c));
+  const cols = fullCols().map(c => state.cols[c]);
   if (!cols.length) return;
   const n = state.records.length;
   const lines = cols.map(col => {
     const has = state.records.filter(r => (r.get(col) || '') !== '').length;
     return col + '（値のあるQSO ' + has + '件）' + (isFixedCol(col) ? '' : '　※表から消えます');
   });
+  // アップロードに要る項目も消せる（2026-12-04 から）。赤字で知らせる（仕様 11）
+  const need = cols.filter(c => KEEP_COLS.includes(c));
+  if (need.length) lines.unshift({ text: need.join('・') + ' が無いと、LoTW（TQSL）・POTA・SOTA にアップロードできません。', warn: true });
   if (cols.some(isFixedCol)) lines.push('いつも表に出る列は、空の列として残ります（あとで共通項目や右クリックで入れ直せます）。');
-  if (cols.some(c => !isFixedCol(c))) lines.push('「※表から消えます」の列は、ファイルを開き直さないと戻せません。');
+  if (cols.some(c => !isFixedCol(c))) lines.push('「※表から消えます」の列も、「元に戻す」（Ctrl+Z）で戻せます。');
   if (cols.includes('MY_SIG_INFO') && readCommon().subParks.length) lines.push('公園2・3（保存の設定）も空にします（2fer・3fer の sub ファイルを作らなくなります）。');
-  if (kept.length) lines.push(kept.join('・') + ' はアップロードに要るので、削除しません。');
   const ans = await showDialog(cols.length + 'つの項目を、全' + n + '件のQSOから削除しますか？', lines,
     [['cancel', 'やめる'], ['ok', '削除する', true]]);
   if (ans !== 'ok') return;
+  pushUndo();
   for (const rec of state.records) for (const col of cols) rec.delete(col);
   if (cols.includes('MY_SIG_INFO')) { $('c_park2').value = ''; $('c_park3').value = ''; }
   state.cols = state.cols.filter(c => isFixedCol(c) || !cols.includes(c));
@@ -1465,7 +1531,7 @@ function openRowMenu(x, y, kind = 'row') {
   $('menuRowAbove').hidden = $('menuRowBelow').hidden = kind === 'col';
   $('menuColLeft').hidden = $('menuColRight').hidden = kind === 'row';
   $('rowMenuDel').hidden = kind !== 'row';
-  $('menuColDel').hidden = kind !== 'col';
+  $('menuColDel').hidden = $('menuColRename').hidden = kind !== 'col';
   if (kind === 'row') {
     const n = fullRows().length;
     $('rowMenuDel').textContent = '選択した' + n + '件の交信を削除…';
@@ -1475,6 +1541,10 @@ function openRowMenu(x, y, kind = 'row') {
     const b = deleteColsButton();
     $('menuColDel').textContent = b ? (b.disabled ? b.note : b.label) : '選択した列（項目）を削除…';
     $('menuColDel').disabled = !b || b.disabled;
+    // 項目名を変えるのは、列を1つだけ選んでいるとき（仕様 11）
+    const nc = fullCols().length;
+    $('menuColRename').disabled = nc !== 1;
+    $('menuColRename').textContent = nc === 1 ? '項目名を変える…（' + state.cols[fullCols()[0]] + '）' : '項目名を変える…（列を1つだけ選んでください）';
   }
   m.hidden = false;
   // 画面からはみ出さないように置く
@@ -1497,6 +1567,7 @@ async function deleteSelectedRows() {
   const ans = await showDialog('選択した' + rows.length + '件のQSOを削除しますか？', lines,
     [['cancel', 'やめる'], ['ok', '削除する', true]]);
   if (ans !== 'ok') return;
+  pushUndo();
   for (let k = rows.length - 1; k >= 0; k--) state.records.splice(rows[k], 1);
   state.dirty = true;
   renderTable();
@@ -1546,6 +1617,8 @@ async function fillSelected(text) {
       [['cancel', 'やめる'], ['ok', '空にする', true]]);
     if (ans !== 'ok') return;
   }
+  pushUndo();
+  cellEditing = null;
   for (const k of sel.cells) {
     const [r, c] = k.split(',').map(Number);
     setCellValue(r, c, text, true);
@@ -1594,11 +1667,15 @@ const COMMON_FIELDS = ['COMMENT', 'NOTES', 'NAME', 'QTH', 'STATE', 'CNTY', 'COUN
   'MY_RIG', 'MY_ANTENNA', 'MY_POTA_REF', 'POTA_REF', 'MY_WWFF_REF', 'WWFF_REF', 'QSL_SENT', 'QSL_RCVD', 'QSL_VIA',
   'EQSL_QSL_SENT', 'LOTW_QSL_SENT', 'RIG', 'AGE'];
 
-// 項目名と、全部の交信に入れる値を聞く。OK なら {name, value}、やめたら null。where: どこに足すか（画面に書く）
-function askNewColumn(where) {
+// 新しい名前の列が表にあり、値が1つでも入っているか（項目名を変えるとき、空の列なら置き換える。仕様 11）
+const colHasValue = (name) => state.records.some(r => (r.get(name) || '') !== '');
+
+// 項目名と、全部の交信に入れる値を聞く。OK なら {name, value}、やめたら null。where: どこに足すか（画面に書く）。
+// rename に今の項目名を渡すと「項目名を変える」の画面（値の欄なし）
+function askNewColumn(where, rename) {
   return new Promise((resolve) => {
     const dlg = $('dlg');
-    $('dlgTitle').textContent = '列（項目）を追加';
+    $('dlgTitle').textContent = rename ? '項目名を変える（' + rename + '）' : '列（項目）を追加';
     const body = $('dlgBody');
     body.textContent = '';
     const grid = document.createElement('div');
@@ -1611,15 +1688,19 @@ function askNewColumn(where) {
       grid.append(l, i);
       return i;
     };
-    const nameIn = mk('newColName', '例: COMMENT', '項目名');
+    const nameIn = mk('newColName', '例: COMMENT', rename ? '新しい項目名' : '項目名');
     const list = document.createElement('datalist');
     list.id = 'newColList';
-    for (const f of COMMON_FIELDS) if (!state.cols.includes(f)) { const o = document.createElement('option'); o.value = f; list.appendChild(o); }
+    const offer = (f) => rename ? f !== rename && !colHasValue(f) : !state.cols.includes(f);
+    for (const f of COMMON_FIELDS) if (offer(f)) { const o = document.createElement('option'); o.value = f; list.appendChild(o); }
     nameIn.setAttribute('list', 'newColList');
-    const valIn = mk('newColValue', '空のままなら空の列', '全部の交信に入れる値');
+    const valIn = rename ? null : mk('newColValue', '空のままなら空の列', '全部の交信に入れる値');
+    if (rename) nameIn.value = rename;
     const hint = document.createElement('p');
     hint.className = 'hint';
-    hint.textContent = where + 'に足します。値を入れないままの列は、保存するファイルには書かれません。';
+    hint.textContent = rename
+      ? '全部のQSOの「' + rename + '」の値を、新しい項目名に移します。' + (isFixedCol(rename) ? '「' + rename + '」はいつも表に出る列なので、空の列としてすぐ右に残ります。' : '') + '「元に戻す」（Ctrl+Z）で戻せます。'
+      : where + 'に足します。値を入れないままの列は、保存するファイルには書かれません。';
     const err = document.createElement('p');
     err.className = 'err';
     err.id = 'newColErr';
@@ -1635,19 +1716,26 @@ function askNewColumn(where) {
     const go = document.createElement('button');
     go.className = 'primary';
     go.id = 'newColGo';
-    go.textContent = '追加する';
+    go.textContent = rename ? '変える' : '追加する';
     const tryGo = () => {
       const name = nameIn.value.trim().toUpperCase();
       if (!/^[A-Z][A-Z0-9_]*$/.test(name)) { err.textContent = '項目名は英字で始め、英数字と _ だけで書いてください（例: COMMENT）。'; return; }
+      if (rename) {
+        if (name === rename) { err.textContent = '今と同じ名前です。'; return; }
+        if (state.cols.includes(name) && colHasValue(name)) { err.textContent = name + ' は、すでに表にあり、値が入っています（先に空にするか削除してください）。'; return; }
+        finish({ name });
+        return;
+      }
       if (state.cols.includes(name)) { err.textContent = name + ' は、すでに表にあります。'; return; }
       finish({ name, value: valIn.value.trim() });
     };
     go.addEventListener('click', tryGo);
-    for (const i of [nameIn, valIn]) i.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); tryGo(); } });
+    for (const i of [nameIn, valIn]) if (i) i.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); tryGo(); } });
     bb.append(cancel, go);
     dlg.onclose = () => { if (!dlg.open) finish(null); }; // Esc キーで閉じたとき
     dlg.showModal();
     nameIn.focus();
+    if (rename) nameIn.select();
   });
 }
 
@@ -1656,8 +1744,48 @@ async function addColumnAt(place) {
   const r = await askNewColumn(place.where);
   if (r) addColumn(r.name, r.value, place.at);
 }
+// ---- 項目名を変える（仕様 11「名前・項目名の変更・アップロードに要る列の削除・元に戻す」） ----
+async function renameSelectedColumn() {
+  const cs = fullCols();
+  if (cs.length !== 1) return;
+  const old = state.cols[cs[0]];
+  const r = await askNewColumn('', old);
+  if (r) renameColumn(old, r.name);
+}
+// old の項目を name に変える。ファイルの中の項目の位置は元のまま。name の空の列があれば置き換える。
+// いつも表に出る列の名前を変えたときは、元の名前の列が空で右に残る
+function renameColumn(old, name) {
+  if (old === name || !state.cols.includes(old)) return;
+  pushUndo();
+  state.records = state.records.map(rec => {
+    if (!rec.has(old)) { if ((rec.get(name) || '') === '') rec.delete(name); return rec; }
+    const m = new Map();
+    for (const [k, v] of rec) {
+      if (k === name) continue; // 空の値（置き換える列）
+      m.set(k === old ? name : k, v);
+    }
+    return m;
+  });
+  let cols = state.cols.filter(c => c !== name);
+  const at = cols.indexOf(old);
+  cols[at] = name;
+  if (isFixedCol(old)) cols.splice(at + 1, 0, old);
+  state.cols = cols;
+  // 覚えている幅は新しい名前へ移す
+  const ws = loadColWidths();
+  if (ws[normCol(old)] > 0) { ws[normCol(name)] = ws[normCol(old)]; delete ws[normCol(old)]; saveColWidths(ws); }
+  if (lsGet(TABLE_COLS_KEY) !== null) saveColumnOrder();
+  state.dirty = true;
+  renderTable();
+  if (!state.records.length) return;
+  pickHeader('col', at, {});
+  const th = $('tableWrap').querySelector('th.colhead[data-c="' + at + '"]');
+  if (th && th.scrollIntoView) th.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
 // 列を足す。足した列を選んでおく
 function addColumn(name, value, at = state.cols.length) {
+  pushUndo();
   state.cols.splice(at, 0, name);
   if (value) { for (const rec of state.records) rec.set(name, value); state.dirty = true; }
   if (lsGet(TABLE_COLS_KEY) !== null) saveColumnOrder(); // 並びを覚えているときは、足した列も覚える
@@ -1685,6 +1813,7 @@ function newRecord(base) {
 
 // at 行目（0 から）に新しい行を入れ、その行の CALL のセルに移る（仕様 11）
 function insertRow(at, base) {
+  pushUndo();
   state.records.splice(at, 0, newRecord(base));
   state.dirty = true;
   renderTable();
@@ -1780,6 +1909,8 @@ async function openFile(file, opts = {}) {
     (enc === 'shift_jis' ? ' ※Shift_JIS として読みました。保存は UTF-8 で書きます' : '');
   initCommonOnOpen();
   state.dirty = false;
+  clearUndo(); // 開き直したら戻す履歴は消す
+  cellEditing = null;
   renderTable();
   return true;
 }
@@ -1931,7 +2062,13 @@ function showDialog(title, lines, buttons) {
     body.textContent = '';
     if (lines && lines.length) {
       const ul = document.createElement('ul');
-      for (const l of lines) { const li = document.createElement('li'); li.textContent = l; ul.appendChild(li); }
+      // 行は文字か {text, warn}（warn なら赤字）
+      for (const l of lines) {
+        const li = document.createElement('li');
+        li.textContent = typeof l === 'string' ? l : l.text;
+        if (l && l.warn) li.className = 'warn';
+        ul.appendChild(li);
+      }
       body.appendChild(ul);
     }
     const bb = $('dlgBtns');
@@ -2028,6 +2165,22 @@ $('tableWrap').addEventListener('contextmenu', onTableContextMenu);
 $('rowMenuFill').addEventListener('click', () => { closeRowMenu(); askAndFill(); });
 $('rowMenuDel').addEventListener('click', () => { closeRowMenu(); deleteSelectedRows(); });
 $('menuColDel').addEventListener('click', () => { closeRowMenu(); deleteSelectedColumns(); });
+$('menuColRename').addEventListener('click', () => { closeRowMenu(); renameSelectedColumn(); });
+// 元に戻す・やり直す（仕様 11）。画面（ダイアログ）を開いているときは、その欄の文字を戻すいつもの動き
+$('undoBtn').addEventListener('click', undo);
+$('redoBtn').addEventListener('click', redo);
+window.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.isComposing) return;
+  const k = e.key.toLowerCase();
+  const isUndo = k === 'z' && !e.shiftKey, isRedo = k === 'y' || (k === 'z' && e.shiftKey);
+  if (!isUndo && !isRedo) return;
+  if (document.querySelector('dialog[open]')) return;
+  const a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !a.closest('#tableWrap')) return;
+  if (!state.fileName) return;
+  e.preventDefault();
+  if (isUndo) undo(); else redo();
+});
 $('menuRowAbove').addEventListener('click', () => { closeRowMenu(); const x = selExtent(); insertRow(x.r0, state.records[x.r0]); });
 $('menuRowBelow').addEventListener('click', () => { closeRowMenu(); const x = selExtent(); insertRow(x.r1 + 1, state.records[x.r1]); });
 $('menuColLeft').addEventListener('click', () => { closeRowMenu(); const x = selExtent(); addColumnAt({ at: x.c0, where: '「' + state.cols[x.c0] + '」の左' }); });

@@ -1,7 +1,7 @@
 // オフライン対応（Service Worker）。このページのファイルだけを端末の中に取っておき、
 // 電波が無いときはそれを使う。外のサイトへは何も送らない・何も取りに行かない（移動運用ログの sw.js と同じしくみ）。
 // 公開するファイルを変えたら CACHE の名前も変える（古い取り置きを消すため）。
-const CACHE = 'adifeditor-2026-12-04-1';
+const CACHE = 'adifeditor-2026-12-04-2';
 const FILES = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 const WAIT_NET_MS = 3000; // 電波が弱いとき、これ以上待たずに取っておいた物を使う
 

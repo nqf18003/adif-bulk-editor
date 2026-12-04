@@ -59,8 +59,15 @@
   dialog .err { color: var(--danger); font-size: 13px; margin: 6px 0 0; }
   dialog .warn { color: var(--warn); font-size: 13px; margin: 6px 0 0; line-height: 1.5; }
   .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; flex-wrap: wrap; align-items: center; }
-  #pending { color: var(--warn); background: var(--warn-bg); border-radius: 5px; padding: 3px 8px; font-size: 12px; }
-  .tablewrap { overflow: auto; max-height: calc(100vh - 540px); min-height: 160px; border: 1px solid var(--line); border-radius: 6px; }
+  /* 共通項目のダイアログ（仕様 11） */
+  dialog.commondlg { width: min(940px, 96vw); max-width: 96vw; }
+  .commondlg .cdnote { color: var(--muted); font-size: 12px; margin: 0 0 10px; line-height: 1.6; }
+  .commondlg .note { white-space: normal; font-size: 11px; max-width: 10em; line-height: 1.3; }
+  .commondlg .target { display: flex; gap: 6px 14px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+  .commondlg .target label { display: flex; gap: 4px; align-items: center; cursor: pointer; }
+  .commondlg .target input:disabled + span { opacity: .45; }
+  #saveSettings { font-size: 12px; margin: 6px 0 0; }
+  .tablewrap { overflow: auto; max-height: calc(100vh - 392px); min-height: 160px; border: 1px solid var(--line); border-radius: 6px; }
   /* 表の下のつまみ: ドラッグで表の高さを変える（仕様 11） */
   .grip { height: 12px; margin-top: 3px; border-radius: 4px; cursor: ns-resize; touch-action: none; user-select: none;
     background: repeating-linear-gradient(to bottom, transparent 0 3px, var(--line) 3px 4px, transparent 4px 5px) center / 48px 100% no-repeat, var(--head-bg); }
@@ -117,6 +124,14 @@
   @media (max-width: 760px) {
     .grid { grid-template-columns: max-content 1fr; }
     .panel { margin: 0 8px 10px; padding: 10px; }
+    /* スマホ: 共通項目のダイアログの説明は欄の下へ回し、欄を狭くしない */
+    dialog.commondlg { padding: 14px 12px; }
+    .commondlg .grid label { white-space: normal; max-width: 8.5em; }
+    .commondlg .field { flex-wrap: wrap; }
+    .commondlg .field .hint, .commondlg .field .note { flex-basis: 100%; max-width: none; white-space: normal; }
+    .commondlg .qslrow { flex-wrap: wrap; }
+    .commondlg .qslrow input[type=text] { flex-basis: 100%; }
+    .commondlg .qslrow .hint { white-space: normal; }
   }
 </style>
 </head>
@@ -126,11 +141,16 @@
 <header>
   <h1>ADIF一括編集ツール</h1>
   <button id="openBtn" class="primary">ADIFを開く</button>
+  <button id="commonBtn" disabled title="山・公園・コールサインなど、全部の交信に同じ値を入れる画面を開きます">共通項目</button>
   <input type="file" id="fileInput" accept=".adi,.adif,.txt" hidden>
   <span id="fileName">ファイルを選ぶか、この画面にドラッグ＆ドロップしてください</span>
 </header>
 
-<section class="panel" id="commonPanel">
+<!-- 共通項目はダイアログ（2026-12-04 ユーザーの希望。仕様 11「共通項目をダイアログにする」）。「表に反映」を押したときだけ表に入る -->
+<dialog id="commonDlg" class="commondlg" aria-labelledby="commonTitle">
+  <h2 id="commonTitle">共通項目（全部の交信に同じ値を入れる）</h2>
+  <p class="cdnote">書いた値を「表に反映」で表に入れます。<b>空の欄は変えません</b>（項目を消すときは、表で列を選んで空にします）。
+    公園2・3 と JCC/JCG は表に入らず、保存するファイルの名前と 2fer・3fer 用のファイルに使います。</p>
   <div class="grid">
     <label for="c_station">Station Callsign or Operator</label>
     <div class="field"><input type="text" id="c_station" data-upper placeholder="例: JA1xxx/1"><span class="note" data-note="STATION_CALLSIGN"></span></div>
@@ -168,11 +188,16 @@
     <button id="tplReset">初めの形に戻す</button>
     <span class="hint">「自動で作る」ときに使います。{SOTA} {POTA} {JCC} {MYCALL} {GRID} が値に置き換わります（空なら消えます）</span>
   </div>
-  <div class="actions">
-    <span id="pending" hidden>共通項目に、まだ表へ反映していない変更があります</span>
-    <button id="applyBtn" class="primary" disabled>全QSOに反映</button>
+  <div class="target" role="radiogroup" aria-label="反映する先">
+    <span>反映する先:</span>
+    <label><input type="radio" name="cTarget" id="cTargetAll" value="all" checked><span id="cTargetAllText">すべてのQSO</span></label>
+    <label><input type="radio" name="cTarget" id="cTargetSel" value="sel"><span id="cTargetSelText">選択中のセルがある行だけ</span></label>
   </div>
-</section>
+  <div class="btns">
+    <button id="commonCancel">やめる</button>
+    <button id="applyBtn" class="primary">表に反映</button>
+  </div>
+</dialog>
 
 <!-- 保存の欄は表の上（2026-11-18 ユーザーの希望） -->
 <section class="panel">
@@ -183,6 +208,7 @@
     <span class="outrule">日付・公園ごとにファイルを分け、名前は「日付-SOTA-山頂-POTA-公園-JCC.adi」（2fer・3fer の公園2・3は sub 付き）</span>
     <button id="saveBtn" class="primary" disabled>ADIFを保存</button>
   </footer>
+  <p id="saveSettings" hidden></p>
   <p id="saveHint">「ADIFを保存」を押すと、ファイルをダウンロードのフォルダに1つずつ保存します（パソコンもスマホも同じ）。ファイルが2つ以上あるときは、初めてのときにブラウザーが「複数のファイルのダウンロード」を許可するか聞くので、「許可する」を押してください。同じ名前のファイルがすでにあるときは、ブラウザーが名前の後ろに (1) などを付けて保存します（上書きはしないので、元のファイルは消えません）。</p>
   <ul id="outList"></ul>
 </section>
@@ -232,11 +258,9 @@ const state = {
   fileName: '',
   records: [],      // 1QSO = Map(フィールド名 -> 値)。Map は元の順を覚えている
   extraCols: [],    // ORDER 以外のフィールド（出てきた順）
-  pending: false,   // 共通項目に未反映の変更があるか
   dirty: false,     // 保存していない変更があるか
   stationKey: 'STATION_CALLSIGN', // 「Station Callsign or Operator」欄を入れるフィールド（OPERATOR のことがある）
   sortFields: false, // 保存するときに項目を整列するか（開いたときの選択）
-  cellEdits: new Map(), // 表のセルで直した、共通項目と同じ列（QSO の Map -> 列名の Set）。反映すると上書きされるので知らせる（仕様 11）
 };
 
 // ===================== 開くときの選択（仕様 11。このブラウザーが覚える） =====================
@@ -417,7 +441,7 @@ function mixedPlaces(recs) {
 // 出力するファイル（仕様 5・11）。いつも UTC 日付ごと・公園ごとに分け、名前は決まりの形（2026-11-18 ユーザーの希望）
 function planOutputs() {
   const c = readCommon();
-  const subParks = c.parks.slice(1);
+  const subParks = c.subParks; // 公園2・3 の欄（表に入らない保存の設定。仕様 11「共通項目をダイアログにする」）
   // UTC 日付ごとに分ける（元の順を保つ）
   const groups = new Map();
   for (const rec of state.records) {
@@ -452,6 +476,7 @@ function readCommon() {
   return {
     station: g('c_station'), grid: g('c_grid'), sota: g('c_sota'), sig: g('c_sig'),
     parks: [g('c_park1'), g('c_park2'), g('c_park3')].filter(Boolean),
+    park1: g('c_park1'), subParks: [g('c_park2'), g('c_park3')].filter(Boolean),
     jcc: g('c_jcc'), qsl: g('c_qsl'),
   };
 }
@@ -481,48 +506,98 @@ function refreshAuto(changedId) {
   if ($('qslAuto').checked) $('c_qsl').value = buildQslMsg();
 }
 
-function setPending(v) {
-  state.pending = v && state.records.length > 0;
-  $('pending').hidden = !state.pending;
+// ===================== 共通項目のダイアログ（仕様 11「共通項目をダイアログにする」） =====================
+// 表に入る欄（欄の id → 表の項目）。STATION_CALLSIGN は OPERATOR のことがある
+function commonFields() {
+  return [['c_station', state.stationKey], ['c_grid', 'MY_GRIDSQUARE'], ['c_sota', 'MY_SOTA_REF'],
+    ['c_sig', 'MY_SIG'], ['c_park1', 'MY_SIG_INFO'], ['c_qsl', 'QSLMSG']];
 }
 
-// 共通項目の値をすべての QSO に入れる
-function applyCommon() {
-  const c = readCommon();
-  const map = {
-    [state.stationKey]: c.station, MY_GRIDSQUARE: c.grid, MY_SOTA_REF: c.sota,
-    MY_SIG: c.sig, MY_SIG_INFO: c.parks[0] || '', QSLMSG: c.qsl,
-  };
-  for (const rec of state.records) {
-    for (const [k, v] of Object.entries(map)) {
-      if (v) rec.set(k, v); else rec.delete(k);
+// 反映する先の行（target: 'all' か 'sel'）
+function targetRows(target) {
+  if (target !== 'sel') return state.records.map((_, i) => i);
+  const rows = new Set();
+  for (const k of sel.cells) rows.add(+k.split(',')[0]);
+  return [...rows].filter(r => r < state.records.length).sort((a, b) => a - b);
+}
+
+// 欄の値を表に入れる。空の欄は変えない。変わったセルの数を返す
+function applyCommon(target = 'all') {
+  const rows = targetRows(target);
+  let changed = 0;
+  for (const [id, col] of commonFields()) {
+    const v = $(id).value.trim();
+    if (!v) continue;
+    for (const r of rows) {
+      const rec = state.records[r];
+      if (rec.get(col) !== v) { rec.set(col, v); changed++; }
     }
   }
-  for (const el of document.querySelectorAll('[data-note]')) el.textContent = '';
-  setPending(false);
-  state.cellEdits = new Map();
-  state.dirty = true;
+  if (changed) state.dirty = true;
   renderTable();
+  return changed;
 }
 
-const COMMON_LABELS = [
-  ['STATION_CALLSIGN', 'c_station'], ['MY_GRIDSQUARE', 'c_grid'], ['MY_SOTA_REF', 'c_sota'],
-  ['MY_SIG', 'c_sig'], ['MY_SIG_INFO（公園1）', null], ['QSLMSG', 'c_qsl'],
-];
+// 表の値から欄に入れる（開くたび）。全部の交信で同じならその値、違えば空にして知らせる
+function fillCommonFromTable() {
+  const recs = state.records;
+  const same = (k) => {
+    const v0 = recs.length ? (recs[0].get(k) || '') : '';
+    return recs.every(r => (r.get(k) || '') === v0) ? v0 : null;
+  };
+  for (const [id, col] of commonFields()) {
+    if (id === 'c_qsl') continue;
+    const v = same(col);
+    $(id).value = v === null ? '' : v;
+    const note = document.querySelector('[data-note="' + (col === state.stationKey ? 'STATION_CALLSIGN' : col) + '"]');
+    if (note) note.textContent = v === null ? 'QSOごとに違います（空なら変えません）' : '';
+  }
+  if (!$('c_sig').value && $('c_park1').value && same('MY_SIG') !== null) $('c_sig').value = 'POTA';
+  const q = same('QSLMSG');
+  const qn = document.querySelector('[data-note="QSLMSG"]');
+  if ($('qslAuto').checked) { $('c_qsl').value = buildQslMsg(); if (qn) qn.textContent = ''; }
+  else { $('c_qsl').value = q === null ? '' : q; if (qn) qn.textContent = q === null ? 'QSOごとに違います（空なら変えません）' : ''; }
+}
 
-async function confirmApply() {
-  const c = readCommon();
-  const vals = { c_station: c.station, c_grid: c.grid, c_sota: c.sota, c_sig: c.sig, c_qsl: c.qsl };
-  const lines = COMMON_LABELS.map(([label0, id]) => {
-    const label = label0 === 'STATION_CALLSIGN' ? state.stationKey : label0;
-    const v = id ? vals[id] : (c.parks[0] || '');
-    return label + '： ' + (v ? v : '（空白 → このフィールドを消します）');
-  });
-  const nOver = cellEditsToOverwrite();
-  if (nOver) lines.unshift(overwriteWarning(nOver).replace('「反映せずに保存」を選んでください', '「やめる」を押してください'));
-  const ans = await showDialog(state.records.length + '件のQSOすべてに上書きします。よろしいですか？', lines,
-    [['cancel', 'やめる'], ['ok', 'OK', true]]);
-  return ans === 'ok';
+// 「やめる」で戻すために、開いたときの値を覚えておく
+let commonSnap = null;
+function openCommonDialog() {
+  const dlg = $('commonDlg');
+  if (!state.fileName) return;
+  if (!dlg.open) fillCommonFromTable();
+  commonSnap = {
+    vals: Object.fromEntries(COMMON_IDS.map(id => [id, $(id).value])),
+    tpl: $('qslTpl').value, auto: $('qslAuto').checked,
+    lsTpl: lsGet(QSL_TPL_KEY), lsAuto: lsGet(QSL_AUTO_KEY),
+  };
+  const n = state.records.length, ns = targetRows('sel').length;
+  $('cTargetAllText').textContent = 'すべてのQSO（' + n + '件）';
+  $('cTargetSelText').textContent = '選択中のセルがある行だけ（' + ns + '件）';
+  $('cTargetSel').disabled = ns === 0;
+  $('cTargetAll').checked = true;
+  if (!dlg.open) dlg.showModal();
+  $('c_park1').focus();
+}
+
+function closeCommonDialog(apply) {
+  const dlg = $('commonDlg');
+  if (!dlg.open) return;
+  const snap = commonSnap;
+  commonSnap = null;
+  if (apply) {
+    const settingsChanged = snap && ['c_park2', 'c_park3', 'c_jcc'].some(id => snap.vals[id] !== $(id).value);
+    applyCommon($('cTargetSel').checked ? 'sel' : 'all');
+    if (settingsChanged) state.dirty = true;
+  } else if (snap) {
+    // やめる: 欄・ひな形・「自動で作る」を開く前に戻す（覚えている値も）
+    for (const [id, v] of Object.entries(snap.vals)) $(id).value = v;
+    $('qslTpl').value = snap.tpl;
+    $('qslAuto').checked = snap.auto;
+    if (snap.lsTpl === null) { try { localStorage.removeItem(QSL_TPL_KEY); } catch (e) { /* なし */ } } else lsSet(QSL_TPL_KEY, snap.lsTpl);
+    if (snap.lsAuto === null) { try { localStorage.removeItem(QSL_AUTO_KEY); } catch (e) { /* なし */ } } else lsSet(QSL_AUTO_KEY, snap.lsAuto);
+  }
+  dlg.close();
+  updateFooter();
 }
 
 // ===================== 表 =====================
@@ -611,10 +686,6 @@ function setCellValue(r, c, v, updateInput) {
   if (!rec || !col) return;
   if (v === '') rec.delete(col); else rec.set(col, v);
   state.dirty = true;
-  if (col in commonWant()) {
-    if (!state.cellEdits.has(rec)) state.cellEdits.set(rec, new Set());
-    state.cellEdits.get(rec).add(col);
-  }
   if (updateInput) {
     const inp = cellInput(r, c);
     if (inp) inp.value = v;
@@ -977,7 +1048,7 @@ function addRow() {
   put('MY_GRIDSQUARE', c.grid);
   put('MY_SOTA_REF', c.sota);
   put('MY_SIG', c.sig);
-  put('MY_SIG_INFO', c.parks[0] || '');
+  put('MY_SIG_INFO', c.park1);
   put('QSO_DATE', last ? last.get('QSO_DATE') : '');
   put('QSLMSG', c.qsl);
   state.records.push(rec);
@@ -1002,8 +1073,14 @@ function updateFooter() {
     ul.appendChild(li);
   }
   $('saveBtn').disabled = !outs.length;
-  $('applyBtn').disabled = !state.records.length;
+  $('commonBtn').disabled = !loaded;
   $('addRowBtn').disabled = !loaded;
+  // 表に入らない保存の設定（公園2・3・JCC/JCG）を見せて、忘れないようにする（仕様 11）
+  const c = readCommon();
+  const ss = $('saveSettings');
+  ss.hidden = !loaded;
+  ss.textContent = '保存の設定 ― 公園2・3（2fer・3fer）: ' + (c.subParks.join('・') || 'なし') +
+    '　JCC/JCG: ' + (c.jcc || 'なし') + '（「共通項目」で変えられます）';
 }
 
 // ===================== 開く =====================
@@ -1011,7 +1088,7 @@ async function openFile(file, opts = loadOpenOpts()) {
   if (state.dirty) {
     const ans = await showDialog('保存していない変更があります', ['別のファイルを開くと、今の変更は消えます。開きますか？'],
       [['cancel', 'やめる'], ['ok', '開く', true]]);
-    if (ans !== 'ok') return;
+    if (ans !== 'ok') return false;
   }
   const bytes = new Uint8Array(await file.arrayBuffer());
   const enc = opts.enc === 'utf-8' || opts.enc === 'shift_jis' ? opts.enc : detectEncoding(bytes);
@@ -1023,7 +1100,7 @@ async function openFile(file, opts = loadOpenOpts()) {
       '「' + file.name + '」から QSO を読み取れませんでした。',
       'ログソフトから書き出した ADIF ファイル（.adi・.adif）を選んでください。',
     ], [['ok', 'OK', true]]);
-    return;
+    return false;
   }
   // 先頭の QSO の MY_SIG_INFO（カンマでつながっていれば全部の公園）。自動変換で1つ目にそろえる前に取っておく
   state.fileParks = raw.length ? (raw[0].get('MY_SIG_INFO') || '').split(',').map(s => s.trim()).filter(Boolean) : [];
@@ -1040,83 +1117,37 @@ async function openFile(file, opts = loadOpenOpts()) {
   state.extraCols = extra;
   $('fileName').textContent = file.name + '（' + state.records.length + '件）' +
     (enc === 'shift_jis' ? ' ※Shift_JIS として読みました。保存は UTF-8 で書きます' : '');
-  fillCommonFromRecords();
+  initCommonOnOpen();
   state.dirty = false;
-  state.cellEdits = new Map();
   renderTable();
+  return true;
 }
 
-// ADIF から共通項目の欄に入れる（仕様 3.1）
-function fillCommonFromRecords() {
-  const recs = state.records;
-  const firstVal = (k) => (recs.length ? (recs[0].get(k) || '') : '');
-  const differs = (k) => recs.some(r => (r.get(k) || '') !== firstVal(k));
-  const set = (id, v) => { $(id).value = v; };
-  set('c_station', firstVal(state.stationKey));
-  set('c_grid', firstVal('MY_GRIDSQUARE'));
-  set('c_sota', firstVal('MY_SOTA_REF'));
-  set('c_sig', firstVal('MY_SIG'));
+// ファイルを開いて、読み込めたら共通項目のダイアログを出す（仕様 11）
+async function openAndAsk(file, opts) {
+  if (await openFile(file, opts)) openCommonDialog();
+}
+
+// ファイルを開いたとき: 保存の設定（公園2・3・JCC/JCG）をファイルから入れ、QSL MSG の「自動で作る」を決める（仕様 3.1・11）。
+// 表に入る欄は、ダイアログを開くたびに表から入れ直す（fillCommonFromTable）
+function initCommonOnOpen() {
   const parks = state.fileParks || [];
-  set('c_park1', parks[0] || ''); set('c_park2', parks[1] || ''); set('c_park3', parks[2] || '');
+  $('c_park2').value = parks[1] || '';
+  $('c_park3').value = parks[2] || '';
   const jcc = jccFromFileName(state.fileName);
-  set('c_jcc', jcc);
+  $('c_jcc').value = jcc;
   $('jccHint').textContent = jcc ? '（ファイル名から読み取り）' : '';
-  for (const el of document.querySelectorAll('[data-note]')) {
-    const key = el.dataset.note === 'STATION_CALLSIGN' ? state.stationKey : el.dataset.note;
-    el.textContent = differs(key) ? 'QSOごとに値が異なります' : '';
-  }
-  if (!$('c_sig').value && parks.length) $('c_sig').value = 'POTA';
-  // QSL MSG: ファイルの QSLMSG を入れる。「自動で作る」は覚えている値。ファイルの文が自動の文と違えば、そのファイルのあいだだけチェックを外す（文を消さないため）
-  const qsl = firstVal('QSLMSG');
-  set('c_qsl', qsl);
+  // 「自動で作る」は覚えている値。ファイルの QSLMSG が自動の文と違えば、そのファイルのあいだだけチェックを外す（文を消さないため）
+  fillCommonFromTable();
   $('qslAuto').checked = loadQslAuto();
+  const recs = state.records;
+  const qsl = recs.length ? (recs[0].get('QSLMSG') || '') : '';
   if ($('qslAuto').checked && qsl && qsl !== buildQslMsg()) $('qslAuto').checked = false;
-  refreshAuto('');
-  // 表の中身と共通項目が食い違っていれば「未反映」
-  setPending(commonDiffersFromTable());
-}
-
-// 「反映」したときに全QSOに入る値（列名 -> 値）
-function commonWant() {
-  const c = readCommon();
-  return { [state.stationKey]: c.station, MY_GRIDSQUARE: c.grid, MY_SOTA_REF: c.sota,
-    MY_SIG: c.sig, MY_SIG_INFO: c.parks[0] || '', QSLMSG: c.qsl };
-}
-
-function commonDiffersFromTable() {
-  const want = commonWant();
-  return state.records.some(r => Object.entries(want).some(([k, v]) => (r.get(k) || '') !== v));
-}
-
-// 表のセルで直した共通項目の列のうち、反映すると別の値に変わるセルの数（仕様 11）
-function cellEditsToOverwrite() {
-  const want = commonWant();
-  let n = 0;
-  for (const [rec, cols] of state.cellEdits) {
-    if (!state.records.includes(rec)) continue;
-    for (const col of cols) if (col in want && (rec.get(col) || '') !== want[col]) n++;
-  }
-  return n;
-}
-function overwriteWarning(n) {
-  return '⚠ 表で直したセルのうち ' + n + '個が、共通項目の値で上書きされます。表で直した値を残すときは「反映せずに保存」を選んでください。';
+  fillCommonFromTable();
 }
 
 // ===================== 保存 =====================
 async function save() {
-  if (state.pending) {
-    // 表で直したセルが上書きされるときは、はっきり知らせ、目立つボタンを「反映せずに保存」にする（仕様 11）
-    const nOver = cellEditsToOverwrite();
-    const lines = [
-      '「反映して保存」：共通項目を全QSOに入れてから保存します（空白の項目はそのフィールドを消します）。',
-      '「反映せずに保存」：今の表の内容のまま保存します。',
-    ];
-    if (nOver) lines.unshift(overwriteWarning(nOver));
-    const ans = await showDialog('共通項目が、まだ表に反映されていません', lines,
-      [['cancel', 'やめる'], ['raw', '反映せずに保存', nOver > 0], ['apply', '反映して保存', nOver === 0]]);
-    if (ans === 'cancel' || !ans) return;
-    if (ans === 'apply') applyCommon();
-  }
   const outs = planOutputs();
   if (!outs.length) return;
 
@@ -1360,7 +1391,7 @@ $('openBtn').addEventListener('click', async () => {
 });
 $('fileInput').addEventListener('change', (e) => {
   const f = e.target.files[0];
-  if (f) openFile(f);
+  if (f) openAndAsk(f);
   e.target.value = '';
 });
 for (const id of COMMON_IDS) {
@@ -1373,7 +1404,7 @@ for (const id of COMMON_IDS) {
     }
     if (id === 'c_qsl') $('qslAuto').checked = false; // 手で書き換えたら自動で外れる（覚えている値は変えない）
     else refreshAuto(id);
-    setPending(true);
+    updateFooter();
   });
 }
 $('qslAuto').addEventListener('change', async () => {
@@ -1387,19 +1418,23 @@ $('qslAuto').addEventListener('change', async () => {
     if (ans !== 'ok') { cb.checked = false; return; }
   }
   saveQslAuto(true);
-  if ($('c_qsl').value !== auto) { $('c_qsl').value = auto; setPending(true); }
+  $('c_qsl').value = auto;
 });
 // ひな形を変えたら覚え、「自動で作る」中なら作り直す
 function onTplChanged() {
   lsSet(QSL_TPL_KEY, $('qslTpl').value);
   if ($('qslAuto').checked) {
     const v = buildQslMsg();
-    if ($('c_qsl').value !== v) { $('c_qsl').value = v; setPending(true); }
+    $('c_qsl').value = v;
   }
 }
 $('qslTpl').addEventListener('input', onTplChanged);
 $('tplReset').addEventListener('click', () => { $('qslTpl').value = DEFAULT_QSL_TPL; onTplChanged(); });
-$('applyBtn').addEventListener('click', async () => { if (await confirmApply()) applyCommon(); });
+$('commonBtn').addEventListener('click', openCommonDialog);
+$('applyBtn').addEventListener('click', () => closeCommonDialog(true));
+$('commonCancel').addEventListener('click', () => closeCommonDialog(false));
+// Esc で閉じるときは「やめる」と同じ
+$('commonDlg').addEventListener('cancel', (e) => { e.preventDefault(); closeCommonDialog(false); });
 $('addRowBtn').addEventListener('click', addRow);
 $('tableWrap').addEventListener('mousedown', onTableMouseDown);
 window.addEventListener('mousemove', onDragMove);
@@ -1426,7 +1461,7 @@ window.addEventListener('drop', (e) => {
   dragDepth = 0;
   document.body.classList.remove('dragging');
   const f = e.dataTransfer && e.dataTransfer.files[0];
-  if (f) askOpenOpts(f).then(o => { if (o) openFile(f, o); });
+  if (f) askOpenOpts(f).then(o => { if (o) openAndAsk(f, o); });
 });
 window.addEventListener('beforeunload', (e) => { if (state.dirty) { e.preventDefault(); e.returnValue = ''; } });
 

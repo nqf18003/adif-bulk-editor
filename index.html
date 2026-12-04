@@ -79,9 +79,11 @@
   .commondlg .cnt { font-weight: normal; color: var(--muted); margin-left: 6px; }
   .commondlg .radios { display: grid; gap: 4px; }
   .commondlg .radios label { display: flex; gap: 6px; align-items: flex-start; cursor: pointer; margin-left: 12px; }
-  .commondlg .radios .warn { margin: 0 0 0 34px; }
+  .commondlg .radios .warn { margin: 0 0 0 22px; }
   .commondlg .cpreview { font-size: 12px; color: var(--muted); margin-top: 6px; }
   .commondlg .cpreview ul { margin: 4px 0; max-height: 9em; }
+  .commondlg ul.howto { font-size: 12px; color: var(--muted); margin: 4px 0; max-height: none; }
+  .commondlg .radios label { margin-left: 0; }
   .tablewrap { overflow: auto; max-height: calc(100vh - 392px); min-height: 160px; border: 1px solid var(--line); border-radius: 6px; }
   /* 表の下のつまみ: ドラッグで表の高さを変える（仕様 11） */
   .grip { height: 12px; margin-top: 3px; border-radius: 4px; cursor: ns-resize; touch-action: none; user-select: none;
@@ -147,7 +149,6 @@
   dialog .optnote { color: var(--muted); font-size: 12px; }
   dialog .ordbox { margin: 0 0 4px 26px; }
   dialog .ordbox > * { display: block; margin-top: 4px; }
-  dialog .sortstate { font-size: 13px; margin: 12px 0 0; }
   dialog .ordbox label { color: var(--muted); font-size: 12px; cursor: default; }
   dialog .ordbox textarea { width: min(600px, 75vw); font: 12px/1.4 Consolas, "Courier New", monospace; padding: 4px 6px;
     border: 1px solid var(--line); border-radius: 5px; background: var(--cell-bg); color: var(--text); resize: vertical; }
@@ -194,8 +195,8 @@
   <summary>整列・開いたときに直すこと<span class="sum" id="openOptSum"></span></summary>
   <h3>項目の整列</h3>
   <div class="opts">
-    <label><input type="checkbox" id="opt_sort"><span>項目を整列する（保存するファイルの各QSOの中の項目を、並び順にそろえる）<br>
-      <small class="optnote">ADIF では項目の順番に決まりはありません（アップロード先はどの順でも読めます）。読みやすさ・好みのための並べ替えです。QSO の順番や中身は変わりません</small></span></label>
+    <label><input type="checkbox" id="opt_sort"><span>項目を整列する（保存するファイルの各 QSO の項目を、下の並び順にそろえる）<br>
+      <small class="optnote">ADIF は項目の順番が自由で、アップロード先はどの順でも読めます。見やすくするための並べ替えで、QSO の順番や中身は変わりません。</small></span></label>
     <div id="ordBox" class="ordbox">
       <label for="opt_order">並び順：項目名をカンマか空白で区切る。書いていない項目は後ろに元の順で並びます</label>
       <textarea id="opt_order" rows="3" spellcheck="false"></textarea>
@@ -205,8 +206,8 @@
   <h3>開いたときに直すこと</h3>
   <div class="opts">
     <label><input type="checkbox" id="opt_convertOp"><span>項目名 OPERATOR を STATION_CALLSIGN に変える（中のコールサインはそのまま）<b class="cnt" id="cntOp"></b><br>
-      <small class="optnote">STATION_CALLSIGN がすでにあるときは変えません（OPERATOR も残します。同じコールサインなら OPERATOR は消します）</small></span></label>
-    <label><input type="checkbox" id="opt_dropDateOff"><span>QSO_DATE_OFF を削除する<b class="cnt" id="cntOff"></b></span></label>
+      <small class="optnote">STATION_CALLSIGN がすでにあるときは変えません。そのとき OPERATOR は、同じコールサインなら消し、違うコールサインなら残します。</small></span></label>
+    <label><input type="checkbox" id="opt_dropDateOff"><span>QSO_DATE_OFF（交信が終わった日付）を削除する<b class="cnt" id="cntOff"></b></span></label>
   </div>
   </details>
   <div class="btns">
@@ -276,20 +277,27 @@
 <!-- 「保存設定」の画面（保存するファイルの分け方。仕様 11）。「決める」でブラウザーが覚える -->
 <dialog id="saveDlg" class="commondlg savedlg" aria-labelledby="saveTitle">
   <h2 id="saveTitle">保存設定</h2>
+  <!-- 2026-12-04 見出しで区切って整理（ユーザーの希望）: 日付 → 2fer・3fer → 作られるファイル → 保存のしかた。項目の整列の行はなくした -->
+  <h3>日付</h3>
   <div class="opts">
     <label><input type="checkbox" id="opt_splitDate"><span>UTC の日付ごとにファイルを分ける<br>
       <small class="optnote">分けないときは1つのファイルにまとめ、名前の日付は最初の QSO の日付です（POTA は1つのログに何日分でも入れられます）</small></span></label>
-    <div class="radios" role="radiogroup" aria-label="2fer・3fer の分け方">
-      <span>2fer・3fer（公園2・3 があるとき）:</span>
-      <label><input type="radio" name="parkMode" id="opt_parkSub" value="sub"><span>公園ごとにファイルを分ける（公園2・3 は sub ファイル）</span></label>
-      <label><input type="radio" name="parkMode" id="opt_parkJoin" value="join"><span>1つのファイルにまとめる（公園を JP-0001,JP-0002 のようにつなげる）</span></label>
-      <p class="warn" id="joinWarn" hidden></p>
-    </div>
   </div>
-  <p class="sortstate" id="sortState"></p>
-  <div class="cpreview"><span>作られるファイル（表の今の値・選んだ分け方で）:</span><ul id="cPreview"></ul></div>
-  <p class="hint">選んだ分け方は、このブラウザーが覚えておきます。名前は「日付-POTA-公園-SOTA-山頂-JCC.adi」です。</p>
-  <p class="hint" id="saveHowto">「ADIFを保存」を押すと、ファイルをダウンロードのフォルダに1つずつ保存します（パソコンもスマホも同じ）。ファイルが2つ以上あるときは、初めてのときにブラウザーが「複数のファイルのダウンロード」を許可するか聞くので、「許可する」を押してください。同じ名前のファイルがすでにあるときは、ブラウザーが名前の後ろに (1) などを付けて保存します（上書きはしないので、元のファイルは消えません）。</p>
+  <h3>2fer・3fer（公園2・3 があるとき）</h3>
+  <div class="radios" role="radiogroup" aria-label="2fer・3fer の分け方">
+    <label><input type="radio" name="parkMode" id="opt_parkSub" value="sub"><span>公園ごとにファイルを分ける（公園2・3 は sub ファイル）</span></label>
+    <label><input type="radio" name="parkMode" id="opt_parkJoin" value="join"><span>1つのファイルにまとめる（公園を JP-0001,JP-0002 のようにつなげる）</span></label>
+    <p class="warn" id="joinWarn" hidden></p>
+  </div>
+  <h3>作られるファイル</h3>
+  <div class="cpreview"><span>表の今の値と、選んだ分け方で作ります。名前は「日付-POTA-公園-SOTA-山頂-JCC.adi」の形です。</span><ul id="cPreview"></ul></div>
+  <h3>保存のしかた</h3>
+  <ul class="howto" id="saveHowto">
+    <li>「ADIFを保存」を押すと、ダウンロードのフォルダに1ファイルずつ保存します（パソコンもスマホも同じ）。</li>
+    <li>ファイルが2つ以上あるときは、初めてのときにブラウザーが「複数のファイルのダウンロード」を許可するか聞きます。「許可する」を押してください。</li>
+    <li>同じ名前のファイルがすでにあるときは、ブラウザーが名前の後ろに (1) などを付けて保存します（上書きしないので、元のファイルは消えません）。</li>
+  </ul>
+  <p class="hint">選んだ分け方は、このブラウザーが覚えておきます（次からも同じ）。</p>
   <div class="btns">
     <button id="saveOptCancel">やめる</button>
     <button id="saveOptOk" class="primary">決める</button>
@@ -329,10 +337,10 @@
     <button id="colResetBtn" disabled title="列名のドラッグで変えた列の並びと幅を、初めに戻します">列の並び・幅を戻す</button>
     <!-- 「POTA&SOTA設定」は「列の並び・幅を戻す」の右隣（2026-12-04 ユーザーの希望） -->
     <button id="commonBtn" disabled title="コールサイン・公園・山・JCC/JCG・QSL MSG など、全部の交信に同じ値を入れる画面を開きます">POTA&amp;SOTA設定</button>
-    <span class="hint">ドラッグ・Shift+クリックで範囲、Ctrl+クリックで1つずつ追加、列名・行番号のクリックで列・行ごと（列名・行番号も Shift・Ctrl で複数）。
-      セル・列名・行番号を<b>右クリック</b>すると、まとめて文字を入れる・行や列を足す・消す・項目名を変えるのメニューが出ます（ブラウザーのメニューは Shift+右クリック）。全角の英数字は半角に直します。
-      まちがえたら「元に戻す」（Ctrl+Z）。
-      列名を左右に<b>ドラッグ</b>すると列を移せます。列名の右の端をドラッグすると幅を変えられます（表の見た目だけ）</span>
+    <!-- 2026-12-04 文章を見直し、「選ぶ」「右クリック」「列」の3行に分けた（ユーザーの希望） -->
+    <span class="hint"><b>選ぶ</b>: ドラッグか Shift+クリックで範囲、Ctrl+クリックで1つずつ足す。列名・行番号のクリックで列・行ごと（Shift・Ctrl で複数）。<br>
+      <b>右クリック</b>: まとめて文字を入れる・行や列の追加と削除・項目名の変更（ブラウザーのメニューは Shift+右クリック）。<br>
+      <b>列</b>: 列名を左右にドラッグで移動、列名の右の端をドラッグで幅を変える（表の見た目だけ）。全角の英数字は半角に直します。まちがえたら「元に戻す」（Ctrl+Z）。</span>
   </div>
   <div class="tablewrap" id="tableWrap"><div id="empty">ADIFファイルを開くと、ここにQSOの一覧が出ます</div></div>
   <div class="grip" id="tableGrip" title="ドラッグで表の高さを変えます（ダブルクリックで元の高さに戻します）"></div>
@@ -771,7 +779,7 @@ function refreshOpenDialog() {
   // チェックはファイルに無くても選べる（次からの設定として覚える。2026-12-04 ユーザーの希望）。件数だけ知らせる
   for (const [cntId, key] of [['cntOp', 'OPERATOR'], ['cntOff', 'QSO_DATE_OFF']]) {
     const n = raw.filter(r => r.has(key)).length;
-    $(cntId).textContent = n ? '（' + n + '件にあります）' : '（このファイルにはありません）';
+    $(cntId).textContent = n ? '（このファイルに ' + n + ' 件）' : '（このファイルにはありません）';
   }
   updateOpenOptSum();
 }
@@ -829,7 +837,6 @@ function openSaveDialog() {
   const so = loadSaveOpts();
   $('opt_splitDate').checked = so.splitDate;
   $(so.parkMode === 'join' ? 'opt_parkJoin' : 'opt_parkSub').checked = true;
-  $('sortState').textContent = '項目の整列: ' + (state.sortFields ? 'する' : 'しない') + '（ファイルを開くときに変えられます）';
   refreshSaveDialog();
   $('saveDlg').showModal();
 }

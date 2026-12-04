@@ -123,6 +123,7 @@
   #rowMenu button:hover:not(:disabled), #rowMenu button:focus-visible { background: var(--head-bg); outline: none; }
   #rowMenu button.danger { color: var(--danger); }
   footer { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  footer .savebtns { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
   #outList { color: var(--muted); font-size: 12px; margin: 6px 0 0; padding-left: 18px; }
   #drop { position: fixed; inset: 0; background: var(--drop); opacity: .9; display: none;
     align-items: center; justify-content: center; font-size: 22px; z-index: 10; border: 4px dashed var(--accent); }
@@ -168,8 +169,6 @@
 <header>
   <h1>ADIF一括変換ツール（POTA&amp;SOTA）</h1>
   <button id="openBtn" class="primary">ADIFを開く</button>
-  <button id="commonBtn" disabled title="コールサイン・公園・山・JCC/JCG・QSL MSG など、全部の交信に同じ値を入れる画面を開きます">POTA&amp;SOTA設定</button>
-  <button id="saveOptBtn" disabled title="保存するファイルの分け方（日付・2fer/3fer）の画面を開きます">保存設定</button>
   <input type="file" id="fileInput" accept=".adi,.adif,.txt" hidden>
   <span id="fileName">ファイルを選ぶか、この画面にドラッグ＆ドロップしてください</span>
 </header>
@@ -295,7 +294,11 @@
     <span>出力予定: <b id="fileCount">0</b>ファイル</span>
     <span style="flex:1"></span>
     <span class="outrule" id="outRule"></span>
-    <button id="saveBtn" class="primary" disabled>ADIFを保存</button>
+    <!-- 「保存設定」は「ADIFを保存」の下（2026-12-04 ユーザーの希望） -->
+    <div class="savebtns">
+      <button id="saveBtn" class="primary" disabled>ADIFを保存</button>
+      <button id="saveOptBtn" disabled title="保存するファイルの分け方（日付・2fer/3fer）の画面を開きます">保存設定</button>
+    </div>
   </footer>
   <p id="saveSettings" hidden></p>
   <p id="saveHint">「ADIFを保存」を押すと、ファイルをダウンロードのフォルダに1つずつ保存します（パソコンもスマホも同じ）。ファイルが2つ以上あるときは、初めてのときにブラウザーが「複数のファイルのダウンロード」を許可するか聞くので、「許可する」を押してください。同じ名前のファイルがすでにあるときは、ブラウザーが名前の後ろに (1) などを付けて保存します（上書きはしないので、元のファイルは消えません）。</p>
@@ -307,6 +310,8 @@
     <span id="selInfo">セルを選んでください</span>
     <button id="clearSelBtn" disabled>選択を解除</button>
     <button id="colResetBtn" disabled title="列名のドラッグで変えた列の並びと幅を、初めに戻します">列の並び・幅を戻す</button>
+    <!-- 「POTA&SOTA設定」は「列の並び・幅を戻す」の右隣（2026-12-04 ユーザーの希望） -->
+    <button id="commonBtn" disabled title="コールサイン・公園・山・JCC/JCG・QSL MSG など、全部の交信に同じ値を入れる画面を開きます">POTA&amp;SOTA設定</button>
     <span class="hint">ドラッグ・Shift+クリックで範囲、Ctrl+クリックで1つずつ追加、列名・行番号のクリックで列・行ごと（列名・行番号も Shift・Ctrl で複数）。
       セル・列名・行番号を<b>右クリック</b>すると、まとめて文字を入れる・行や列を足す・消すのメニューが出ます（ブラウザーのメニューは Shift+右クリック）。全角の英数字は半角に直します。
       列名を左右に<b>ドラッグ</b>すると列を移せます。列名の右の端をドラッグすると幅を変えられます（表の見た目だけ）</span>
@@ -1779,14 +1784,14 @@ async function openFile(file, opts = {}) {
   return true;
 }
 
-// 画面から開く: 保存していない変更を確かめる → 読む →「ファイルを開く」の画面 →「開く」なら表に入れて「POTA&SOTA設定」を出す（仕様 11）
+// 画面から開く: 保存していない変更を確かめる → 読む →「ファイルを開く」の画面 →「開く」なら表に入れる（「POTA&SOTA設定」はボタンで開く。仕様 11）
 async function openAndAsk(file) {
   if (!(await confirmDiscard())) return;
   const bytes = new Uint8Array(await file.arrayBuffer());
   const enc = detectEncoding(bytes);
   if (notAdif(parseAdif(bytes, enc), bytes, enc)) { await tellNotAdif(file.name); return; }
   const opts = await askOpen(file, bytes);
-  if (opts && await openFile(file, opts)) openCommonDialog();
+  if (opts) await openFile(file, opts);
 }
 
 // ファイルを開いたとき: 保存の設定（公園2・3。JCC/JCG は空にする）をファイルから入れ、QSL MSG の「自動で作る」を決める（仕様 3.1・11）。

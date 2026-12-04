@@ -65,8 +65,9 @@
   .cform .parks input[type=text] { flex: 1 1 120px; }
   .cform .field input.short { flex: 0 1 140px; }
   .cform .full { flex-basis: 100%; white-space: normal; }
+  .cform .csec-first { border-top: 0; padding-top: 0; }
   .cform .autochk { display: flex; gap: 4px; align-items: center; white-space: nowrap; cursor: pointer; }
-  .commondlg .target { display: flex; gap: 6px 14px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+  .commondlg .target { display: flex; gap: 6px 14px; align-items: center; flex-wrap: wrap; margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
   .commondlg .target label { display: flex; gap: 4px; align-items: center; cursor: pointer; }
   .commondlg .target input:disabled + span { opacity: .45; }
   .commondlg h3 { font-size: 14px; margin: 14px 0 4px; }
@@ -219,24 +220,25 @@
 <!-- 「POTA&SOTA設定」の画面（全部の交信に同じ値を入れる。仕様 11）。「表に反映」を押したときだけ表に入る -->
 <dialog id="commonDlg" class="commondlg" aria-labelledby="commonTitle">
   <h2 id="commonTitle">POTA&amp;SOTA設定</h2>
-  <p class="cdnote">書いた値を「表に反映」で表に入れます。<b>空の欄は変えません</b>（項目を消すときは、表で列を選んで空にします）。
-    公園2・3 と JCC/JCG は表に入らず、保存するファイルの名前と 2fer・3fer のファイルに使います。</p>
-  <!-- 1行に1項目。上から 自局 → POTA → SOTA → JCC/JCG → My Grid → QSL MSG → ひな形（2026-12-04 ユーザーの希望） -->
+  <p class="cdnote">書いた値を「表に反映」で表に入れます。<b>空の欄は変えません</b>（項目を消すときは、表で列を選んで空にします）。</p>
+  <!-- 1行に1項目。上から 自局 → POTA → SOTA → JCC/JCG → My Grid → QSL MSG → ひな形（2026-12-04 ユーザーの希望）。
+       同じ日に文章と配置を見直した: 見出しに「自局」を足し、POTA は My SIG → 公園（表の MY_SIG → MY_SIG_INFO の順）。表に入らない欄には、そのすぐ下に説明 -->
   <div class="cform">
+    <div class="csec csec-first">自局</div>
     <label for="c_station">Station Callsign or Operator</label>
     <div class="field"><input type="text" id="c_station" data-upper placeholder="例: JA1xxx/1"><span class="note" data-note="STATION_CALLSIGN"></span></div>
 
     <div class="csec">POTA</div>
+    <label for="c_sig">My SIG</label>
+    <div class="field"><input type="text" id="c_sig" class="short" data-upper placeholder="例: POTA"><span class="note" data-note="MY_SIG"></span></div>
     <label for="c_park1">POTA公園</label>
     <div class="field parks">
       <input type="text" id="c_park1" data-upper placeholder="公園1 例: JP-0001" title="POTA公園1（表の MY_SIG_INFO に入ります）">
-      <input type="text" id="c_park2" data-upper placeholder="公園2（2fer）" aria-label="POTA公園2（2ferのとき）" title="POTA公園2（2ferのとき。表には入らず、sub ファイルを作ります）">
-      <input type="text" id="c_park3" data-upper placeholder="公園3（3fer）" aria-label="POTA公園3（3ferのとき）" title="POTA公園3（3ferのとき。表には入らず、sub ファイルを作ります）">
+      <input type="text" id="c_park2" data-upper placeholder="公園2（2fer）" aria-label="POTA公園2（2ferのとき）" title="POTA公園2（2ferのとき。表には入らず、保存するときに使います）">
+      <input type="text" id="c_park3" data-upper placeholder="公園3（3fer）" aria-label="POTA公園3（3ferのとき）" title="POTA公園3（3ferのとき。表には入らず、保存するときに使います）">
       <span class="note" data-note="MY_SIG_INFO"></span>
-      <span class="hint full">公園1 は表の MY_SIG_INFO に入ります。公園2・3（2fer・3fer）は表に入らず、保存のときに sub ファイルを作ります。</span>
+      <span class="hint full">公園1 は表の MY_SIG_INFO に入ります。公園2・3（2fer・3fer）は表に入らず、保存するファイルの名前と分け方に使います（分け方は「保存設定」で選びます）。</span>
     </div>
-    <label for="c_sig">My SIG</label>
-    <div class="field"><input type="text" id="c_sig" class="short" data-upper placeholder="例: POTA"><span class="note" data-note="MY_SIG"></span></div>
 
     <div class="csec">SOTA</div>
     <label for="c_sota">My SOTA Ref</label>
@@ -244,11 +246,12 @@
 
     <div class="csec">JCC/JCG・グリッド</div>
     <label for="c_jcc">JCC/JCG</label>
-    <div class="field"><input type="text" id="c_jcc" data-upper placeholder="例: JCC1001 または 1001"></div>
+    <div class="field"><input type="text" id="c_jcc" data-upper placeholder="例: JCC1001 または 1001">
+      <span class="hint full">表には入らず、保存するファイルの名前と QSL MSG に使います。ファイルを開くたびに空になります。</span></div>
     <label for="c_grid">My Grid</label>
     <div class="field"><input type="text" id="c_grid" placeholder="例: PM95ur"><span class="note" data-note="MY_GRIDSQUARE"></span></div>
 
-    <div class="csec">QSL MSG</div>
+    <div class="csec">QSL</div>
     <label for="c_qsl">QSL MSG</label>
     <div class="field">
       <input type="text" id="c_qsl" placeholder="例: TNX QSO POTA JP-0001 SOTA JA/TK-001 JCC1001">
@@ -259,10 +262,9 @@
     <div class="field">
       <input type="text" id="qslTpl" spellcheck="false">
       <button id="tplReset">初めの形に戻す</button>
-      <span class="hint full">「自動で作る」ときに使います。{SOTA} {POTA} {JCC} {MYCALL} {GRID} が値に置き換わります（空の記号は消えます）。</span>
+      <span class="hint full">「自動で作る」ときに使います。{POTA} {SOTA} {JCC} {MYCALL} {GRID} が値に置き換わります（値が空の記号は消えます）。</span>
     </div>
-  </div>
-  <div class="target" role="radiogroup" aria-label="反映する先">
+  </div>  <div class="target" role="radiogroup" aria-label="反映する先">
     <span>反映する先:</span>
     <label><input type="radio" name="cTarget" id="cTargetAll" value="all" checked><span id="cTargetAllText">すべてのQSO</span></label>
     <label><input type="radio" name="cTarget" id="cTargetSel" value="sel"><span id="cTargetSelText">選択中のセルがある行だけ</span></label>

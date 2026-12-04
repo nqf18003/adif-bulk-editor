@@ -82,7 +82,6 @@
   .commondlg .radios .warn { margin: 0 0 0 34px; }
   .commondlg .cpreview { font-size: 12px; color: var(--muted); margin-top: 6px; }
   .commondlg .cpreview ul { margin: 4px 0; max-height: 9em; }
-  #saveSettings { font-size: 12px; margin: 6px 0 0; }
   .tablewrap { overflow: auto; max-height: calc(100vh - 392px); min-height: 160px; border: 1px solid var(--line); border-radius: 6px; }
   /* 表の下のつまみ: ドラッグで表の高さを変える（仕様 11） */
   .grip { height: 12px; margin-top: 3px; border-radius: 4px; cursor: ns-resize; touch-action: none; user-select: none;
@@ -124,9 +123,14 @@
   #rowMenu button.danger { color: var(--danger); }
   #dlgBody li.warn { color: var(--danger); font-weight: 700; }
   .undobtns { display: inline-flex; gap: 4px; }
-  footer { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  footer { display: flex; gap: 10px 20px; align-items: flex-start; flex-wrap: wrap; }
+  footer .saveleft { flex: 1 1 300px; min-width: 0; }
+  footer .savecount { display: flex; gap: 16px; flex-wrap: wrap; }
+  footer .saveright { font-size: 12px; color: var(--muted); display: grid; gap: 3px; margin-left: auto; }
+  footer .saveright b { color: var(--text); font-weight: 600; }
+  footer .saveright[hidden] { display: none; }
   footer .savebtns { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
-  #outList { color: var(--muted); font-size: 12px; margin: 6px 0 0; padding-left: 18px; }
+  #outList { color: var(--muted); font-size: 12px; margin: 6px 0 0; padding-left: 18px; word-break: break-all; }
   #drop { position: fixed; inset: 0; background: var(--drop); opacity: .9; display: none;
     align-items: center; justify-content: center; font-size: 22px; z-index: 10; border: 4px dashed var(--accent); }
   body.dragging #drop { display: flex; }
@@ -142,8 +146,8 @@
   dialog .opts input { margin-top: 3px; }
   dialog .optnote { color: var(--muted); font-size: 12px; }
   dialog .ordbox { margin: 0 0 4px 26px; }
-  dialog .ordbox > summary { cursor: pointer; color: var(--muted); font-size: 12px; }
-  dialog .ordbox[open] > :not(summary) { display: block; margin-top: 4px; }
+  dialog .ordbox > * { display: block; margin-top: 4px; }
+  dialog .ordbox > .ordtitle { color: var(--muted); font-size: 12px; }
   dialog .sortstate { font-size: 13px; margin: 12px 0 0; }
   dialog .ordbox label { color: var(--muted); font-size: 12px; cursor: default; }
   dialog .ordbox textarea { width: min(600px, 75vw); font: 12px/1.4 Consolas, "Courier New", monospace; padding: 4px 6px;
@@ -185,23 +189,28 @@
       <select id="opt_enc"><option value="utf-8">UTF-8</option><option value="shift_jis">Shift_JIS（ターボ HAMLOG など）</option></select></label>
     <span class="hint" id="encHint"></span>
   </div>
+  <!-- 上から 項目の整列（並び順はいつも見せる）→ 開いたときに直すこと（2026-12-04 ユーザーの希望）。
+       ふだんは変えないので、2つまとめて三角形で開く形にし、開くたびに閉じておく。閉じていても今の選択を1行で見せる -->
+  <details id="openOptBox" class="csecbox">
+  <summary>整列・開いたときに直すこと<span class="sum" id="openOptSum"></span></summary>
+  <h3>項目の整列</h3>
+  <div class="opts">
+    <label><input type="checkbox" id="opt_sort"><span>項目を整列する（保存するファイルの各QSOの中の項目を、並び順にそろえる）<br>
+      <small class="optnote">ADIF では項目の順番に決まりはありません（アップロード先はどの順でも読めます）。読みやすさ・好みのための並べ替えです。QSO の順番や中身は変わりません</small></span></label>
+    <div id="ordBox" class="ordbox">
+      <b class="ordtitle">並び順</b>
+      <label for="opt_order">項目名をカンマか空白で区切る。書いていない項目は後ろに元の順で並びます</label>
+      <textarea id="opt_order" rows="3" spellcheck="false"></textarea>
+      <button type="button" id="opt_orderReset">初めの順に戻す</button>
+    </div>
+  </div>
   <h3>開いたときに直すこと</h3>
   <div class="opts">
     <label><input type="checkbox" id="opt_convertOp"><span>項目名 OPERATOR を STATION_CALLSIGN に変える（中のコールサインはそのまま）<b class="cnt" id="cntOp"></b><br>
       <small class="optnote">STATION_CALLSIGN がすでにあるときは変えません（OPERATOR も残します。同じコールサインなら OPERATOR は消します）</small></span></label>
     <label><input type="checkbox" id="opt_dropDateOff"><span>QSO_DATE_OFF を削除する<b class="cnt" id="cntOff"></b></span></label>
   </div>
-  <h3>項目の整列</h3>
-  <div class="opts">
-    <label><input type="checkbox" id="opt_sort"><span>項目を整列する（保存するファイルの各QSOの中の項目を、並び順にそろえる）<br>
-      <small class="optnote">ADIF では項目の順番に決まりはありません（アップロード先はどの順でも読めます）。読みやすさ・好みのための並べ替えです。QSO の順番や中身は変わりません</small></span></label>
-    <details id="ordBox" class="ordbox">
-      <summary>並び順を見る・変える</summary>
-      <label for="opt_order">項目名をカンマか空白で区切る。書いていない項目は後ろに元の順で並びます</label>
-      <textarea id="opt_order" rows="3" spellcheck="false"></textarea>
-      <button type="button" id="opt_orderReset">初めの順に戻す</button>
-    </details>
-  </div>
+  </details>
   <p class="hint">文字コードはファイルごとに自動で見分けます。ほかの選択は、このブラウザーが覚えておきます（次に開くときも同じ）。開いたあとに変えるときは、ファイルを開き直してください。</p>
   <div class="btns">
     <button id="openCancel">やめる</button>
@@ -283,28 +292,33 @@
   <p class="sortstate" id="sortState"></p>
   <div class="cpreview"><span>作られるファイル（表の今の値・選んだ分け方で）:</span><ul id="cPreview"></ul></div>
   <p class="hint">選んだ分け方は、このブラウザーが覚えておきます。名前は「日付-POTA-公園-SOTA-山頂-JCC.adi」です。</p>
+  <p class="hint" id="saveHowto">「ADIFを保存」を押すと、ファイルをダウンロードのフォルダに1つずつ保存します（パソコンもスマホも同じ）。ファイルが2つ以上あるときは、初めてのときにブラウザーが「複数のファイルのダウンロード」を許可するか聞くので、「許可する」を押してください。同じ名前のファイルがすでにあるときは、ブラウザーが名前の後ろに (1) などを付けて保存します（上書きはしないので、元のファイルは消えません）。</p>
   <div class="btns">
     <button id="saveOptCancel">やめる</button>
     <button id="saveOptOk" class="primary">決める</button>
   </div>
 </dialog>
 
-<!-- 保存の欄は表の上（2026-11-18 ユーザーの希望） -->
+<!-- 保存の欄は表の上（2026-11-18 ユーザーの希望）。2026-12-04 に案2の形に整理（ユーザーの選択）:
+     左に QSO数・出力予定と、すぐ下に作られるファイル。右端に 公園2・3・JCC/JCG・分け方（1行ずつ）と、ボタン -->
 <section class="panel">
   <footer>
-    <span>QSO数: <b id="qsoCount">0</b></span>
-    <span>出力予定: <b id="fileCount">0</b>ファイル</span>
-    <span style="flex:1"></span>
-    <span class="outrule" id="outRule"></span>
+    <div class="saveleft">
+      <div class="savecount"><span>QSO数: <b id="qsoCount">0</b></span><span>出力予定: <b id="fileCount">0</b>ファイル</span></div>
+      <ul id="outList"></ul>
+      <p id="saveHint" hidden>ファイルが2つ以上あるので、初めてのときはブラウザーが「複数のファイルのダウンロード」を許可するか聞きます。「許可する」を押してください。</p>
+    </div>
+    <div class="saveright" id="saveSettings" hidden title="公園2・3 と JCC/JCG は「POTA&amp;SOTA設定」で、分け方は「保存設定」で変えられます">
+      <div>公園2・3: <b id="ssParks"></b></div>
+      <div>JCC/JCG: <b id="ssJcc"></b></div>
+      <div id="outRule"></div>
+    </div>
     <!-- 「保存設定」は「ADIFを保存」の下（2026-12-04 ユーザーの希望） -->
     <div class="savebtns">
       <button id="saveBtn" class="primary" disabled>ADIFを保存</button>
       <button id="saveOptBtn" disabled title="保存するファイルの分け方（日付・2fer/3fer）の画面を開きます">保存設定</button>
     </div>
   </footer>
-  <p id="saveSettings" hidden></p>
-  <p id="saveHint">「ADIFを保存」を押すと、ファイルをダウンロードのフォルダに1つずつ保存します（パソコンもスマホも同じ）。ファイルが2つ以上あるときは、初めてのときにブラウザーが「複数のファイルのダウンロード」を許可するか聞くので、「許可する」を押してください。同じ名前のファイルがすでにあるときは、ブラウザーが名前の後ろに (1) などを付けて保存します（上書きはしないので、元のファイルは消えません）。</p>
-  <ul id="outList"></ul>
 </section>
 
 <section class="panel">
@@ -766,6 +780,15 @@ function refreshOpenDialog() {
     else if (was) $(id).checked = pref;
     $(cntId).textContent = n ? '（' + n + '件にあります）' : '（このファイルにはありません）';
   }
+  updateOpenOptSum();
+}
+// 三角形を閉じていても分かるように、今の選択を1行で見せる
+function updateOpenOptSum() {
+  const on = (id) => !$(id).disabled && $(id).checked;
+  const parts = [$('opt_sort').checked ? '整列する' : '整列しない'];
+  if (on('opt_convertOp')) parts.push('OPERATOR を変える');
+  if (on('opt_dropDateOff')) parts.push('QSO_DATE_OFF を削除');
+  $('openOptSum').textContent = '（' + parts.join('・') + '）';
 }
 // 画面を出し、「開く」なら openFile に渡す選択、「やめる」なら null を返す
 function askOpen(file, bytes) {
@@ -777,7 +800,7 @@ function askOpen(file, bytes) {
     for (const [id, v] of [['opt_convertOp', oo.convertOp], ['opt_dropDateOff', oo.dropDateOff]]) { $(id).disabled = false; $(id).checked = v; }
     $('opt_sort').checked = oo.sort;
     $('opt_order').value = fieldOrder().join(', ');
-    $('ordBox').open = false;
+    $('openOptBox').open = false;
     refreshOpenDialog();
     $('openDlg').showModal();
     $('openOk').focus();
@@ -1850,15 +1873,17 @@ function updateFooter() {
   const c = readCommon();
   const ss = $('saveSettings');
   ss.hidden = !loaded;
-  ss.textContent = '保存の設定 ― 公園2・3（2fer・3fer）: ' + (c.subParks.join('・') || 'なし') +
-    '　JCC/JCG: ' + (c.jcc || 'なし') + '（「POTA&SOTA設定」で変えられます）';
-  $('outRule').textContent = saveRuleText(loadSaveOpts()) + '。名前は「日付-POTA-公園-SOTA-山頂-JCC.adi」';
+  $('ssParks').textContent = c.subParks.join('・') || 'なし';
+  $('ssJcc').textContent = c.jcc || 'なし';
+  $('outRule').textContent = saveRuleText(loadSaveOpts());
+  // ファイルが2つ以上のときだけ、ブラウザーが聞くことを1行で知らせる（くわしい説明は「保存設定」の画面）
+  $('saveHint').hidden = outs.length < 2;
 }
 
-// 分け方の説明（保存の欄と、設定の画面のまとめ）
+// 分け方の説明（保存の欄の右端に1行で）
 function saveRuleText(so) {
-  return (so.splitDate ? '日付ごとにファイルを分け' : '日付では分けず') + '、2fer・3fer は' +
-    (so.parkMode === 'join' ? '1つのファイルにまとめる（POTA ではエラーの可能性）' : '公園ごと（公園2・3は sub 付き）');
+  return (so.splitDate ? '日付ごとに分ける' : '日付では分けない') + '・2fer は' +
+    (so.parkMode === 'join' ? '1つにまとめる（POTA ではエラーの可能性）' : '公園ごと');
 }
 
 // ===================== 開く =====================
@@ -2144,6 +2169,7 @@ $('openCancel').addEventListener('click', () => closeOpenDialog(false));
 $('openDlg').addEventListener('cancel', (e) => { e.preventDefault(); closeOpenDialog(false); });
 $('opt_enc').addEventListener('change', () => { if (pendingOpen) { pendingOpen.enc = $('opt_enc').value; refreshOpenDialog(); } });
 $('opt_orderReset').addEventListener('click', () => { $('opt_order').value = ORDER.join(', '); });
+for (const id of ['opt_sort', 'opt_convertOp', 'opt_dropDateOff']) $(id).addEventListener('change', updateOpenOptSum);
 // 「保存設定」の画面
 $('saveOptBtn').addEventListener('click', openSaveDialog);
 $('saveOptOk').addEventListener('click', () => closeSaveDialog(true));
@@ -2176,7 +2202,8 @@ window.addEventListener('keydown', (e) => {
   if (!isUndo && !isRedo) return;
   if (document.querySelector('dialog[open]')) return;
   const a = document.activeElement;
-  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !a.closest('#tableWrap')) return;
+  // 閉じた画面の中の欄に入力の位置が残っていることがある（見えない欄）。そのときは表を戻す
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !a.closest('#tableWrap') && !a.closest('dialog:not([open])')) return;
   if (!state.fileName) return;
   e.preventDefault();
   if (isUndo) undo(); else redo();

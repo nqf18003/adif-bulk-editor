@@ -100,7 +100,7 @@
   /* 行番号の右クリックメニュー */
   #rowMenu { position: fixed; z-index: 20; display: grid; min-width: 220px; padding: 4px; background: var(--panel);
     border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.25); }
-  #rowMenu[hidden] { display: none; }
+  #rowMenu[hidden], #rowMenu button[hidden] { display: none; }
   #rowMenu button { border: 0; border-radius: 4px; text-align: left; padding: 7px 12px; background: transparent; }
   #rowMenu button:hover:not(:disabled), #rowMenu button:focus-visible { background: var(--head-bg); outline: none; }
   #rowMenu button.danger { color: var(--danger); }
@@ -227,7 +227,7 @@
     <button id="clearSelBtn" disabled>選択を解除</button>
     <button id="colResetBtn" disabled title="列名のドラッグで変えた列の並びを、初めの並びに戻します">列の並びを戻す</button>
     <span class="hint">ドラッグ・Shift+クリックで範囲、Ctrl+クリックで1つずつ追加、列名・行番号のクリックで列・行ごと（列名・行番号も Shift・Ctrl で複数）。
-      複数のセルや列名を選んで<b>右クリック</b>すると、同じ文字をまとめて入れられます（列名の右クリックでは列の削除も）。行番号の右クリックでは交信を削除できます。
+      セル・列名・行番号を<b>右クリック</b>すると、まとめて文字を入れる・行や列を足す・消すのメニューが出ます（ブラウザーのメニューは Shift+右クリック）。全角の英数字は半角に直します。
       列名を左右に<b>ドラッグ</b>すると列を移せます（表の見た目だけ）</span>
   </div>
   <div class="tablewrap" id="tableWrap"><div id="empty">ADIFファイルを開くと、ここにQSOの一覧が出ます</div></div>
@@ -243,6 +243,11 @@
 
 <div id="rowMenu" role="menu" hidden>
   <button id="rowMenuFill" role="menuitem">選択したセルに文字を入れる…</button>
+  <button id="menuRowAbove" role="menuitem">上に行を追加</button>
+  <button id="menuRowBelow" role="menuitem">下に行を追加</button>
+  <button id="menuColLeft" role="menuitem">左に列を追加…</button>
+  <button id="menuColRight" role="menuitem">右に列を追加…</button>
+  <button id="menuColDel" role="menuitem" class="danger">選択した列（項目）を削除…</button>
   <button id="rowMenuDel" role="menuitem" class="danger">選択した交信を削除…</button>
 </div>
 
@@ -684,7 +689,7 @@ function renderTable() {
     if (k >= 1 && k <= cols.length) {
       th.dataset.c = k - 1;
       th.className = 'colhead';
-      th.title = 'クリックでこの列をすべて選択（Shift で範囲、Ctrl で追加・解除）。左右にドラッグで列を移動。右クリックでまとめて入力・列の削除';
+      th.title = 'クリックでこの列をすべて選択（Shift で範囲、Ctrl で追加・解除）。左右にドラッグで列を移動。右クリックでメニュー（まとめて入力・列の追加・削除）';
     }
     hr.appendChild(th);
   });
@@ -695,7 +700,7 @@ function renderTable() {
     num.className = 'num';
     num.textContent = i + 1;
     num.dataset.row = i;
-    num.title = 'クリックでこの行をすべて選択（Shift で範囲、Ctrl で追加・解除）。右クリックで交信の削除・まとめて入力';
+    num.title = 'クリックでこの行をすべて選択（Shift で範囲、Ctrl で追加・解除）。右クリックでメニュー（まとめて入力・行の追加・交信の削除）';
     cols.forEach((col, c) => {
       const td = tr.insertCell();
       td.dataset.r = i;
@@ -765,7 +770,7 @@ function paintSelection() {
   for (const td of $('tableWrap').querySelectorAll('td.num')) td.classList.toggle('selhead', rows.has(td.dataset.row));
   const n = sel.cells.size;
   const info = $('selInfo');
-  info.textContent = n ? '選択中: ' + n + 'セル' + (n > 1 ? '（右クリックでまとめて入力）' : '') : 'セルを選んでください';
+  info.textContent = n ? '選択中: ' + n + 'セル' + '（右クリックでメニュー）' : 'セルを選んでください';
   info.classList.toggle('on', n > 0);
   $('clearSelBtn').disabled = n === 0;
 }
@@ -1016,57 +1021,73 @@ function endDrag() {
   $('tableWrap').classList.remove('dragging');
 }
 
-// 右クリック: 複数のセルを選んでいれば、入れる文字を聞くダイアログを出す
-async function onTableContextMenu(e) {
-  // 列名の右クリック: その列（選んでいなければ、その列だけを選ぶ）に入れる文字を聞く
+// 右クリック: セル・列名・行番号のメニュー（仕様 11「セル・列名・行番号の右クリックのメニュー」）
+function onTableContextMenu(e) {
+  // 列名: その列（選んでいなければ、その列だけを選ぶ）
   const th = e.target.closest('th.colhead');
   if (th) {
     e.preventDefault();
     endDrag();
     const c = +th.dataset.c;
     if (!lineFull('col', c)) pickHeader('col', c, {});
-    await askAndFill(true);
+    openRowMenu(e.clientX, e.clientY, 'col');
     return;
   }
-  // 行番号の右クリック: 「まとめて入力」と「交信の削除」のメニュー
+  // 行番号: その行（選んでいなければ、その行だけを選ぶ）
   const num = e.target.closest('td.num');
   if (num) {
     e.preventDefault();
     endDrag();
     const r = +num.dataset.row;
     if (!lineFull('row', r)) pickHeader('row', r, {});
-    openRowMenu(e.clientX, e.clientY);
+    openRowMenu(e.clientX, e.clientY, 'row');
     return;
   }
   const td = e.target.closest('td[data-c]');
   if (!td) return;
+  // Shift+右クリック: いつものブラウザーのメニュー（コピー・貼り付けなど）
+  if (e.shiftKey) return;
   const k = key(td.dataset.r, td.dataset.c);
-  // 選んでいないセルや、1つだけのときは、いつもの右クリックメニュー（コピー・貼り付けなど）
-  if (sel.cells.size < 2 || !sel.cells.has(k)) return;
+  // スマホの長押しで1つだけ: ブラウザーのメニュー（文字の選択・貼り付けのため）
+  if (e.pointerType === 'touch' && (sel.cells.size < 2 || !sel.cells.has(k))) return;
   e.preventDefault();
   endDrag();
-  await askAndFill();
+  if (!sel.cells.has(k)) {
+    sel.cells.clear();
+    sel.cells.add(k);
+    sel.anchor = cellPos(td);
+    sel.colAnchor = sel.rowAnchor = null;
+    paintSelection();
+  }
+  openRowMenu(e.clientX, e.clientY, 'cell');
 }
 
-// fromHeader: 列名の右クリックから。このときは「選択した列（項目）を削除…」のボタンも出す
-async function askAndFill(fromHeader) {
+async function askAndFill() {
   if (!sel.cells.size) return;
   const text = await showInputDialog('選択した' + sel.cells.size + '個のセルに入れる文字',
-    '選んだセルの中身を、この文字に置き換えます。空のまま入れると、セルを空にします。', fromHeader ? deleteColsButton() : null);
+    '選んだセルの中身を、この文字に置き換えます。空のまま入れると、セルを空にします。');
   if (text === null) return;
-  if (text === DEL_COLS) { await deleteSelectedColumns(); return; }
   await fillSelected(text);
 }
 
+// 選んでいるセルの、いちばん上・下の行と、いちばん左・右の列
+function selExtent() {
+  let r0 = Infinity, r1 = -1, c0 = Infinity, c1 = -1;
+  for (const k of sel.cells) {
+    const [r, c] = k.split(',').map(Number);
+    r0 = Math.min(r0, r); r1 = Math.max(r1, r); c0 = Math.min(c0, c); c1 = Math.max(c1, c);
+  }
+  return { r0, r1, c0, c1 };
+}
+
 // ---- 列（項目）の削除（仕様 11） ----
-const DEL_COLS = Symbol('deleteColumns');
 // 丸ごと選ばれている列の番号（左から）
 function fullCols() {
   const out = [];
   for (let c = 0; c < state.cols.length; c++) if (lineFull('col', c)) out.push(c);
   return out;
 }
-// 入力の画面に置く削除のボタンの中身（押せないときは理由）
+// メニューの「列（項目）を削除…」の中身（押せないときは理由）
 function deleteColsButton() {
   const cs = fullCols().map(c => state.cols[c]);
   const can = cs.filter(c => !KEEP_COLS.includes(c));
@@ -1074,7 +1095,7 @@ function deleteColsButton() {
   return {
     label: can.length > 1 ? '選択した' + can.length + 'つの列（項目）を削除…' : '選択した列（項目）を削除…',
     disabled: !can.length,
-    note: can.length ? '' : KEEP_COLS.join('・') + ' は、アップロードに要るので削除できません。',
+    note: can.length ? '' : KEEP_COLS.join('・') + ' は削除できません（アップロードに要るため）',
   };
 }
 async function deleteSelectedColumns() {
@@ -1101,18 +1122,30 @@ async function deleteSelectedColumns() {
   renderTable();
 }
 
-// ---- 行番号の右クリックメニュー ----
+// ---- 右クリックのメニュー（セル・列名・行番号） ----
 function closeRowMenu() {
   const m = $('rowMenu');
   if (m) m.hidden = true;
 }
 
-function openRowMenu(x, y) {
+// kind: 'cell'（セル）・'row'（行番号）・'col'（列名）
+function openRowMenu(x, y, kind = 'row') {
   const m = $('rowMenu');
-  const n = fullRows().length;
   $('rowMenuFill').textContent = '選択した' + sel.cells.size + '個のセルに文字を入れる…';
-  $('rowMenuDel').textContent = '選択した' + n + '件の交信を削除…';
-  $('rowMenuDel').disabled = n === 0;
+  $('menuRowAbove').hidden = $('menuRowBelow').hidden = kind === 'col';
+  $('menuColLeft').hidden = $('menuColRight').hidden = kind === 'row';
+  $('rowMenuDel').hidden = kind !== 'row';
+  $('menuColDel').hidden = kind !== 'col';
+  if (kind === 'row') {
+    const n = fullRows().length;
+    $('rowMenuDel').textContent = '選択した' + n + '件の交信を削除…';
+    $('rowMenuDel').disabled = n === 0;
+  }
+  if (kind === 'col') {
+    const b = deleteColsButton();
+    $('menuColDel').textContent = b ? (b.disabled ? b.note : b.label) : '選択した列（項目）を削除…';
+    $('menuColDel').disabled = !b || b.disabled;
+  }
   m.hidden = false;
   // 画面からはみ出さないように置く
   const w = m.offsetWidth, h = m.offsetHeight;
@@ -1140,7 +1173,7 @@ async function deleteSelectedRows() {
 }
 
 // 文字を入れてもらうダイアログ。OK なら入れた文字、やめたら null を返す
-function showInputDialog(title, note, delBtn) {
+function showInputDialog(title, note) {
   return new Promise((resolve) => {
     const dlg = $('dlg');
     $('dlgTitle').textContent = title;
@@ -1168,22 +1201,6 @@ function showInputDialog(title, note, delBtn) {
     ok.className = 'primary';
     ok.addEventListener('click', () => finish(inp.value));
     inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); finish(inp.value); } });
-    if (delBtn) {
-      // 列名の右クリックのとき: 左に赤い「列（項目）を削除…」（仕様 11）
-      const del = document.createElement('button');
-      del.textContent = delBtn.label;
-      del.id = 'delColsBtn';
-      del.className = 'danger left';
-      del.disabled = delBtn.disabled;
-      del.addEventListener('click', () => finish(DEL_COLS));
-      bb.append(del);
-      if (delBtn.note) {
-        const dn = document.createElement('p');
-        dn.className = 'hint';
-        dn.textContent = delBtn.note;
-        body.append(dn);
-      }
-    }
     bb.append(cancel, ok);
     dlg.onclose = () => { if (!dlg.open) finish(null); }; // Esc キーで閉じたとき（前の画面の遅れた知らせは、開いている間は無視）
     dlg.showModal();
@@ -1220,6 +1237,25 @@ function moveFocus(e, row, col) {
   if (inp) { inp.focus(); inp.select(); }
 }
 
+// ---- 全角の英数字・記号を半角に（仕様 11「全角の英数字・記号を半角にする」） ----
+// Ａ〜Ｚ・０〜９・！〜～ と全角スペースを半角に。ひらがな・カタカナ・漢字はそのまま。
+// 長音「ー」・ダッシュは、英数字にはさまれたときだけ「-」（ＪＰー０００１ → JP-0001。「コメント」の「ー」は残す）
+function toHalfWidth(s) {
+  return s.replace(/[\uFF01-\uFF5E]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/\u3000/g, ' ')
+    .replace(/(?<=[A-Za-z0-9])[ー‐‑−–—―](?=[A-Za-z0-9])/g, '-');
+}
+// 文字の欄の中身を半角に直す（直したら true）。カーソルの位置はそのまま（文字数は変わらない）
+function halfWidthInput(el) {
+  if (!el || !((el.tagName === 'INPUT' && (el.type === 'text' || el.type === 'search')) || el.tagName === 'TEXTAREA')) return false;
+  const v = el.value, h = toHalfWidth(v);
+  if (h === v) return false;
+  const a = el.selectionStart, b = el.selectionEnd;
+  el.value = h;
+  try { el.setSelectionRange(a, b); } catch (err) { /* 位置を持たない欄 */ }
+  return true;
+}
+
 // ---- 列の追加（仕様 11「列の追加」） ----
 // 候補に出す、よく使う ADIF の項目名
 const COMMON_FIELDS = ['COMMENT', 'NOTES', 'NAME', 'QTH', 'STATE', 'CNTY', 'COUNTRY', 'DXCC', 'CQZ', 'ITUZ', 'CONT',
@@ -1228,8 +1264,8 @@ const COMMON_FIELDS = ['COMMENT', 'NOTES', 'NAME', 'QTH', 'STATE', 'CNTY', 'COUN
   'MY_RIG', 'MY_ANTENNA', 'MY_POTA_REF', 'POTA_REF', 'MY_WWFF_REF', 'WWFF_REF', 'QSL_SENT', 'QSL_RCVD', 'QSL_VIA',
   'EQSL_QSL_SENT', 'LOTW_QSL_SENT', 'RIG', 'AGE'];
 
-// 項目名と、全部の交信に入れる値を聞く。OK なら {name, value}、やめたら null
-function askNewColumn() {
+// 項目名と、全部の交信に入れる値を聞く。OK なら {name, value}、やめたら null。where: どこに足すか（画面に書く）
+function askNewColumn(where) {
   return new Promise((resolve) => {
     const dlg = $('dlg');
     $('dlgTitle').textContent = '列（項目）を追加';
@@ -1253,8 +1289,7 @@ function askNewColumn() {
     const valIn = mk('newColValue', '空のままなら空の列', '全部の交信に入れる値');
     const hint = document.createElement('p');
     hint.className = 'hint';
-    const fc = fullCols();
-    hint.textContent = (fc.length === 1 ? '選んでいる列「' + state.cols[fc[0]] + '」の右' : 'いちばん右') + 'に足します。値を入れないままの列は、保存するファイルには書かれません。';
+    hint.textContent = where + 'に足します。値を入れないままの列は、保存するファイルには書かれません。';
     const err = document.createElement('p');
     err.className = 'err';
     err.id = 'newColErr';
@@ -1286,10 +1321,18 @@ function askNewColumn() {
   });
 }
 
-// 列を足す（列を1つだけ丸ごと選んでいればその右、そうでなければいちばん右）。足した列を選んでおく
-function addColumn(name, value) {
+// 「＋ 列を追加」で足す場所: 列を1つだけ丸ごと選んでいればその右、そうでなければいちばん右
+function colAddPlace() {
   const fc = fullCols();
-  const at = fc.length === 1 ? fc[0] + 1 : state.cols.length;
+  return fc.length === 1 ? { at: fc[0] + 1, where: '選んでいる列「' + state.cols[fc[0]] + '」の右' } : { at: state.cols.length, where: 'いちばん右' };
+}
+// 項目名を聞いて、place.at の位置（左から何番目）に列を足す
+async function addColumnAt(place) {
+  const r = await askNewColumn(place.where);
+  if (r) addColumn(r.name, r.value, place.at);
+}
+// 列を足す。足した列を選んでおく
+function addColumn(name, value, at = state.cols.length) {
   state.cols.splice(at, 0, name);
   if (value) { for (const rec of state.records) rec.set(name, value); state.dirty = true; }
   if (lsGet(TABLE_COLS_KEY) !== null) saveColumnOrder(); // 並びを覚えているときは、足した列も覚える
@@ -1300,25 +1343,37 @@ function addColumn(name, value) {
   if (th && th.scrollIntoView) th.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-function addRow() {
+// 新しい行の中身: 共通項目の値と、基にした行（base）の日付
+function newRecord(base) {
   const c = readCommon();
   const rec = new Map();
-  const last = state.records[state.records.length - 1];
   const put = (k, v) => { if (v) rec.set(k, v); };
   put(state.stationKey, c.station);
   put('MY_GRIDSQUARE', c.grid);
   put('MY_SOTA_REF', c.sota);
   put('MY_SIG', c.sig);
   put('MY_SIG_INFO', c.park1);
-  put('QSO_DATE', last ? last.get('QSO_DATE') : '');
+  put('QSO_DATE', base ? base.get('QSO_DATE') : '');
   put('QSLMSG', c.qsl);
-  state.records.push(rec);
+  return rec;
+}
+
+// at 行目（0 から）に新しい行を入れ、その行の CALL のセルに移る（仕様 11）
+function insertRow(at, base) {
+  state.records.splice(at, 0, newRecord(base));
   state.dirty = true;
   renderTable();
-  const wrap = $('tableWrap');
-  wrap.scrollTop = wrap.scrollHeight;
-  const inp = wrap.querySelector('tbody tr:last-child input');
-  if (inp) inp.focus();
+  let c = columns().indexOf('CALL');
+  if (c < 0) c = 0;
+  sel.cells.add(key(at, c));
+  sel.anchor = { r: at, c };
+  paintSelection();
+  const inp = cellInput(at, c);
+  if (inp) { inp.focus(); if (inp.scrollIntoView) inp.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+}
+
+function addRow() {
+  insertRow(state.records.length, state.records[state.records.length - 1]);
 }
 
 function updateFooter() {
@@ -1702,7 +1757,7 @@ $('commonCancel').addEventListener('click', () => closeCommonDialog(false));
 // Esc で閉じるときは「やめる」と同じ
 $('commonDlg').addEventListener('cancel', (e) => { e.preventDefault(); closeCommonDialog(false); });
 $('addRowBtn').addEventListener('click', addRow);
-$('addColBtn').addEventListener('click', async () => { const r = await askNewColumn(); if (r) addColumn(r.name, r.value); });
+$('addColBtn').addEventListener('click', () => addColumnAt(colAddPlace()));
 $('tableWrap').addEventListener('mousedown', onTableMouseDown);
 window.addEventListener('mousemove', onDragMove);
 window.addEventListener('mouseup', endDrag);
@@ -1714,6 +1769,14 @@ $('colResetBtn').addEventListener('click', resetColumnOrder);
 $('tableWrap').addEventListener('contextmenu', onTableContextMenu);
 $('rowMenuFill').addEventListener('click', () => { closeRowMenu(); askAndFill(); });
 $('rowMenuDel').addEventListener('click', () => { closeRowMenu(); deleteSelectedRows(); });
+$('menuColDel').addEventListener('click', () => { closeRowMenu(); deleteSelectedColumns(); });
+$('menuRowAbove').addEventListener('click', () => { closeRowMenu(); const x = selExtent(); insertRow(x.r0, state.records[x.r0]); });
+$('menuRowBelow').addEventListener('click', () => { closeRowMenu(); const x = selExtent(); insertRow(x.r1 + 1, state.records[x.r1]); });
+$('menuColLeft').addEventListener('click', () => { closeRowMenu(); const x = selExtent(); addColumnAt({ at: x.c0, where: '「' + state.cols[x.c0] + '」の左' }); });
+$('menuColRight').addEventListener('click', () => { closeRowMenu(); const x = selExtent(); addColumnAt({ at: x.c1 + 1, where: '「' + state.cols[x.c1] + '」の右' }); });
+// 全角の英数字・記号を半角に（仕様 11）。日本語の入力は確定したとき（compositionend）に直す
+document.addEventListener('input', (e) => { if (!e.isComposing) halfWidthInput(e.target); }, true);
+document.addEventListener('compositionend', (e) => { if (halfWidthInput(e.target)) e.target.dispatchEvent(new Event('input', { bubbles: true })); }, true);
 // メニューの外をクリック・Esc・スクロール・ウィンドウの大きさを変えたら閉じる
 window.addEventListener('mousedown', (e) => { if (!e.target.closest('#rowMenu')) closeRowMenu(); }, true);
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeRowMenu(); });

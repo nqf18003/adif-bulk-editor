@@ -63,6 +63,7 @@
   .cform .field { display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; min-width: 0; }
   .cform .field input[type=text] { flex: 1 1 220px; min-width: 0; }
   .cform .parks input[type=text] { flex: 1 1 120px; }
+  .cform .parks #c_park2 { flex: 2 1 220px; }
   .cform .field input.short { flex: 0 1 140px; }
   .cform .full { flex-basis: 100%; white-space: normal; }
   .cform .csec-first { border-top: 0; padding-top: 0; }
@@ -129,7 +130,7 @@
   footer { display: flex; gap: 10px 20px; align-items: flex-start; flex-wrap: wrap; }
   footer .saveleft { flex: 1 1 300px; min-width: 0; }
   footer .savecount { display: flex; gap: 16px; flex-wrap: wrap; }
-  footer .saveright { font-size: 12px; color: var(--muted); display: grid; gap: 3px; margin-left: auto; }
+  footer .saveright { font-size: 12px; color: var(--muted); display: grid; gap: 3px; margin-left: auto; min-width: 0; overflow-wrap: anywhere; }
   footer .saveright b { color: var(--text); font-weight: 600; }
   footer .saveright[hidden] { display: none; }
   footer .savebtns { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
@@ -148,6 +149,8 @@
   dialog .opts label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
   dialog .opts input { margin-top: 3px; }
   dialog .optnote { color: var(--muted); font-size: 12px; }
+  dialog .opts label.sub2 { margin-left: 24px; }
+  dialog .opts label.off { opacity: .5; cursor: default; }
   dialog .ordbox { margin: 0 0 4px 26px; }
   dialog .ordbox > * { display: block; margin-top: 4px; }
   dialog .ordbox label { color: var(--muted); font-size: 12px; cursor: default; }
@@ -167,6 +170,9 @@
     .cform > label { white-space: normal; max-width: 7em; }
     .cform .field .hint, .cform .field .note { flex-basis: 100%; max-width: none; white-space: normal; }
     .cform .field input[type=text] { flex-basis: 100%; }
+    /* スマホ: 保存の欄の右側（ほかの公園など）は左の下に回して、はみ出さないようにする */
+    footer .saveright { margin-left: 0; flex-basis: 100%; }
+    footer .savebtns { flex-direction: row; }
   }
 </style>
 </head>
@@ -234,10 +240,9 @@
     <label for="c_park1">POTA公園</label>
     <div class="field parks">
       <input type="text" id="c_park1" data-upper placeholder="公園1 例: JP-0001" title="POTA公園1（表の MY_SIG_INFO に入ります）">
-      <input type="text" id="c_park2" data-upper placeholder="公園2（2fer）" aria-label="POTA公園2（2ferのとき）" title="POTA公園2（2ferのとき。表には入らず、保存するときに使います）">
-      <input type="text" id="c_park3" data-upper placeholder="公園3（3fer）" aria-label="POTA公園3（3ferのとき）" title="POTA公園3（3ferのとき。表には入らず、保存するときに使います）">
+      <input type="text" id="c_park2" data-upper placeholder="ほかの公園（2fer・3fer） 例: JP-0002, JP-0003" aria-label="ほかの公園（2fer・3ferのとき。カンマか空白で区切る）" title="2fer・3fer のほかの公園（カンマか空白で区切る。表には入らず、保存するときに使います）">
       <span class="note" data-note="MY_SIG_INFO"></span>
-      <span class="hint full">公園1 は表の MY_SIG_INFO に入ります。公園2・3（2fer・3fer）は表に入らず、保存するファイルの名前と分け方に使います（分け方は「保存設定」で選びます）。</span>
+      <span class="hint full">公園1 は表の MY_SIG_INFO に入ります。ほかの公園（2fer・3fer）はカンマか空白で区切って入れます。表には入らず、保存するファイルの中身と名前に使います（まとめた1ファイルでは公園をカンマでつなぎます）。</span>
     </div>
 
     <div class="csec">SOTA</div>
@@ -279,20 +284,17 @@
 <!-- 「保存設定」の画面（保存するファイルの分け方。仕様 11）。「決める」でブラウザーが覚える -->
 <dialog id="saveDlg" class="commondlg savedlg" aria-labelledby="saveTitle">
   <h2 id="saveTitle">保存設定</h2>
-  <!-- 2026-12-04 見出しで区切って整理（ユーザーの希望）: 日付 → 2fer・3fer → 作られるファイル → 保存のしかた。項目の整列の行はなくした -->
-  <h3>日付</h3>
+  <!-- 2026-12-05 移動運用ログと同じ分け方にした（ユーザーの決定）: まとめた1ファイル ＋ POTA 用・SOTA 用のチェックボックス -->
+  <h3>作るファイル（まとめた1ファイルはいつも作ります）</h3>
   <div class="opts">
-    <label><input type="checkbox" id="opt_splitDate"><span>UTC の日付ごとにファイルを分ける<br>
-      <small class="optnote">分けないときは1つのファイルにまとめ、名前の日付は最初の QSO の日付です（POTA は1つのログに何日分でも入れられます）</small></span></label>
-  </div>
-  <h3>2fer・3fer（公園2・3 があるとき）</h3>
-  <div class="radios" role="radiogroup" aria-label="2fer・3fer の分け方">
-    <label><input type="radio" name="parkMode" id="opt_parkSub" value="sub"><span>公園ごとにファイルを分ける（公園2・3 は sub ファイル）</span></label>
-    <label><input type="radio" name="parkMode" id="opt_parkJoin" value="join"><span>1つのファイルにまとめる（公園を JP-0001,JP-0002 のようにつなげる）</span></label>
-    <p class="warn" id="joinWarn" hidden></p>
+    <label><input type="checkbox" id="opt_exPota"><span>POTA 用のファイルも作る（公園ごと）<br>
+      <small class="optnote">公園ごとに1つ。相手が 2fer のときは相手の公園ごとに行を分けます。日付では分けません（POTA は1つのログに何日分でも入れられます）</small></span></label>
+    <label><input type="checkbox" id="opt_exSota"><span>SOTA 用のファイルも作る</span></label>
+    <label class="sub2"><input type="checkbox" id="opt_exSotaDay"><span>SOTA 用を UTC の日付ごとに分ける<br>
+      <small class="optnote">分けると SOTAdata の表示は正しくなりますが、運用が日ごとに数えられ、4 交信未満の日は運用の点数になりません</small></span></label>
   </div>
   <h3>作られるファイル</h3>
-  <div class="cpreview"><span>表の今の値と、選んだ分け方で作ります。名前は「日付-POTA-公園-SOTA-山頂-JCC.adi」の形です。</span><ul id="cPreview"></ul></div>
+  <div class="cpreview"><span>表の今の値と、選んだチェックで作ります。名前は「日付-公園-山頂-jcc.adi」（まとめた1ファイル）・「日付-公園-pota.adi」・「日付-山頂-sota.adi」の形です。</span><ul id="cPreview"></ul></div>
   <h3>保存のしかた</h3>
   <ul class="howto" id="saveHowto">
     <li>「ADIFを保存」を押すと、ダウンロードのフォルダに1ファイルずつ保存します（パソコンもスマホも同じ）。</li>
@@ -307,23 +309,23 @@
 </dialog>
 
 <!-- 保存の欄は表の上（2026-11-18 ユーザーの希望）。2026-12-04 に案2の形に整理（ユーザーの選択）:
-     左に QSO数・出力予定と、すぐ下に作られるファイル。右端に 公園2・3・JCC/JCG・分け方（1行ずつ）と、ボタン -->
+     左に QSO数・作られるファイルの数と、すぐ下に作られるファイル。右端に ほかの公園・JCC/JCG・作るファイル（1行ずつ）と、ボタン -->
 <section class="panel">
   <footer>
     <div class="saveleft">
-      <div class="savecount"><span>QSO数: <b id="qsoCount">0</b></span><span>出力予定: <b id="fileCount">0</b>ファイル</span></div>
+      <div class="savecount"><span>QSO数: <b id="qsoCount">0</b></span><span>作られるファイル: <b id="fileCount">0</b>つ</span></div>
       <ul id="outList"></ul>
-      <p id="saveHint" hidden>ファイルが2つ以上あるので、初めてのときはブラウザーが「複数のファイルのダウンロード」を許可するか聞きます。「許可する」を押してください。</p>
+      <p id="saveHint" hidden>初めてのときは、ブラウザーが「複数のファイルのダウンロード」を許可するか聞きます。「許可する」を押してください。</p>
     </div>
-    <div class="saveright" id="saveSettings" hidden title="公園2・3 と JCC/JCG は「POTA&amp;SOTA設定」で、分け方は「保存設定」で変えられます">
-      <div>公園2・3: <b id="ssParks"></b></div>
+    <div class="saveright" id="saveSettings" hidden title="ほかの公園と JCC/JCG は「POTA&amp;SOTA設定」で、作るファイルは「保存設定」で変えられます">
+      <div>ほかの公園: <b id="ssParks"></b></div>
       <div>JCC/JCG: <b id="ssJcc"></b></div>
       <div id="outRule"></div>
     </div>
     <!-- 「保存設定」は「ADIFを保存」の下（2026-12-04 ユーザーの希望） -->
     <div class="savebtns">
       <button id="saveBtn" class="primary" disabled>ADIFを保存</button>
-      <button id="saveOptBtn" disabled title="保存するファイルの分け方（日付・2fer/3fer）の画面を開きます">保存設定</button>
+      <button id="saveOptBtn" disabled title="作るファイル（まとめた1ファイル・POTA 用・SOTA 用）を選ぶ画面を開きます">保存設定</button>
     </div>
   </footer>
 </section>
@@ -416,12 +418,14 @@ const DEFAULT_QSL_TPL = 'TNX QSO {POTA} {SOTA} {JCC}';
 // 前の初めのひな形（2026-12-04 まで。SOTA が先）。これを覚えている人は、1回だけ新しい形にする（仕様 11）
 const OLD_QSL_TPL = 'TNX QSO {SOTA} {POTA} {JCC}';
 function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-// ファイルの分け方（仕様 11「ファイルの分け方を選べる」。ブラウザーが覚える。初めは 日付ごと・公園ごと）
+// 作るファイル（仕様 11「保存の分け方とファイル名を移動運用ログと同じにする」。ブラウザーが覚える）。
+// まとめた1ファイルはいつも作る。exPota: POTA 用（公園ごと）、exSota: SOTA 用、exSotaDay: SOTA 用を UTC の日付ごとに分ける（初めはこれだけチェックあり）。
+// 前の splitDate・parkMode（日付ごと・sub ファイル）は使わない
 const SAVE_OPTS_KEY = 'adifBulkEditor.saveOptions';
 function loadSaveOpts() {
   let o = {};
   try { o = JSON.parse(localStorage.getItem(SAVE_OPTS_KEY) || '{}') || {}; } catch (e) { o = {}; }
-  return { splitDate: o.splitDate !== false, parkMode: o.parkMode === 'join' ? 'join' : 'sub' };
+  return { exPota: o.exPota === true, exSota: o.exSota === true, exSotaDay: o.exSotaDay !== false };
 }
 function saveSaveOpts(o) { try { localStorage.setItem(SAVE_OPTS_KEY, JSON.stringify(o)); } catch (e) { /* 覚えられなくても動く */ } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* 覚えられなくても動く */ } }
@@ -559,18 +563,17 @@ function buildAdif(records) {
   return head.join(NL) + NL + NL + records.map(recordLine).join(NL) + NL;
 }
 
-// ===================== ファイルの分け方（仕様 5） =====================
-function safeName(s) { return s.replace(/\//g, '-').replace(/[\\:*?"<>|\s]/g, '-'); }
-
-// 名前は 日付-POTA-公園-SOTA-山頂-JCC（2026-12-04 から POTA が先。仕様 11）。parks は公園1つか、まとめるときは複数
-function makeFileName(date, sota, parks, jcc, isSub) {
-  const parts = [];
-  const ps = (Array.isArray(parks) ? parks : [parks]).filter(Boolean);
-  if (date) parts.push(date);
-  if (ps.length) parts.push('POTA', ...ps.map(safeName));
-  if (sota) parts.push('SOTA', safeName(sota));
-  if (jcc) parts.push(safeName(jcc));
-  return (isSub ? 'sub' : '') + (parts.join('-') || 'output') + '.adi';
+// ===================== ファイルの分け方（仕様 5・11） =====================
+// ファイル名は移動運用ログと同じ形（2026-12-05 から。仕様 11）: 小文字、英数字と - 以外は -
+const flName = (parts) => (parts.filter(Boolean).join('-').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'output') + '.adi';
+// JCC/JCG は JCC1001・JCG26005D の形のときだけ名前に入れる（jcc-1001。番号だけなら入れない。移動運用ログと同じ）
+function jccPart(jcc) {
+  const m = (jcc || '').trim().toUpperCase().match(/^(JC[CG])[-_ ]?([0-9][0-9A-Z]*)$/);
+  return m ? m[1] + '-' + m[2] : '';
+}
+// まとめた1ファイルの名前: 日付-公園…-山頂-jcc.adi
+function makeFileName(date, sota, parks, jcc) {
+  return flName([date, ...(Array.isArray(parks) ? parks : [parks]), sota, jccPart(jcc)]);
 }
 
 // 1つのファイルに、公園（MY_SIG_INFO）・山（MY_SOTA_REF）が2つ以上あれば、その説明を返す（仕様 11。分けずに知らせるだけ）
@@ -583,46 +586,64 @@ function mixedPlaces(recs) {
   return out;
 }
 
-// 出力するファイル（仕様 5・11）。p で表の代わりの QSO・共通項目・分け方を渡せる（設定の画面の、まだ表に入れていない一覧のため）
+// SOTA 用を日付で分けたとき、4 交信未満の日（その日の分は運用の点数にならない）
+function sotaShortDays(outs) {
+  return outs.filter(o => o.sotaDay && o.records.length < 4).map(o => ({ date: o.sotaDay, n: o.records.length }));
+}
+
+// 出力するファイル（仕様 5・11。移動運用ログと同じ分け方）。p で表の代わりの QSO・共通項目・分け方を渡せる
 function planOutputs(p = {}) {
   const records = p.records || state.records;
   const c = p.common || readCommon();
   const so = p.saveOpts || loadSaveOpts();
-  const subParks = c.subParks; // 公園2・3 の欄（表に入らない保存の設定）
-  // UTC 日付ごとに分ける（元の順を保つ）。分けないときは1つ
-  const groups = new Map();
-  for (const rec of records) {
-    const key = so.splitDate ? (rec.get('QSO_DATE') || '').trim() : '';
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(rec);
-  }
+  if (!records.length) return [];
+  const subParks = c.subParks; // ほかの公園（表に入らない保存の設定）
+  const get = (r, k) => (r.get(k) || '').trim();
+  // その QSO の自分の公園（表の MY_SIG_INFO ＋ ほかの公園）
+  const parksOf = (r) => [...new Set([get(r, 'MY_SIG_INFO').toUpperCase(), ...subParks].filter(Boolean))];
+  const firstDate = (recs) => recs.map(r => get(r, 'QSO_DATE')).filter(Boolean).sort()[0] || '';
   const outs = [];
-  for (const recs of groups.values()) {
-    // 名前の日付・山・公園は、そのファイルの最初の QSO から（日付で分けないときは最初の日付）
-    const date = (recs[0].get('QSO_DATE') || '').trim();
-    const sota = (recs[0].get('MY_SOTA_REF') || '').trim();
-    const park1 = (recs[0].get('MY_SIG_INFO') || '').trim();
-    if (so.parkMode === 'join' && subParks.length) {
-      // 2fer・3fer を1つにまとめる: MY_SIG_INFO を JP-0001,JP-0002 のようにつなげる（POTA では受け付けられないことがある。仕様 11）
-      const joinParks = (v) => [...new Set([v, ...subParks].map(x => x.trim()).filter(Boolean))];
-      const jr = recs.map(r => {
-        const m = new Map(r);
-        const v = (m.get('MY_SIG_INFO') || '').trim();
-        if (v) m.set('MY_SIG_INFO', joinParks(v).join(','));
-        return m;
-      });
-      outs.push({ name: makeFileName(date, sota, joinParks(park1), c.jcc, false), records: jr, mixed: mixedPlaces(recs), joined: joinParks(park1) });
-      continue;
+  // まとめた1ファイル（いつも作る）。2fer・3fer は MY_SIG_INFO を JP-0001,JP-0002 のようにつなげる
+  const joined = records.map(r => {
+    const m = new Map(r);
+    const ps = parksOf(r);
+    if (ps.length) {
+      m.set('MY_SIG_INFO', ps.join(','));
+      if (!get(r, 'MY_SIG')) m.set('MY_SIG', 'POTA');
     }
-    outs.push({ name: makeFileName(date, sota, park1, c.jcc, false), records: recs, mixed: mixedPlaces(recs) });
-    for (const pk of subParks) {
-      const subRecs = recs.map(r => {
-        const m = new Map(r);
-        m.delete('MY_SOTA_REF');
-        m.set('MY_SIG_INFO', pk);
-        return m;
-      });
-      outs.push({ name: makeFileName(date, sota, pk, c.jcc, true), records: subRecs });
+    return m;
+  });
+  const d0 = firstDate(records);
+  const sota = get(records[0], 'MY_SOTA_REF');
+  const parks0 = parksOf(records[0]);
+  outs.push({ name: makeFileName(d0, sota, parks0, c.jcc), records: joined, mixed: mixedPlaces(records), joined: parks0.length > 1 ? parks0 : null, kind: 'all' });
+  // POTA 用（公園ごと）。自分の公園を1つにし、相手の公園がカンマでつながっていれば行を分ける。日付では分けない
+  if (so.exPota) {
+    const allParks = [...new Set(records.flatMap(parksOf))];
+    for (const pk of allParks) {
+      const recs = records.filter(r => parksOf(r).includes(pk));
+      const rows = [];
+      for (const r of recs) {
+        const theirs = get(r, 'SIG_INFO').split(',').map(x => x.trim()).filter(Boolean);
+        for (const tp of (theirs.length > 1 ? theirs : [null])) {
+          const m = new Map(r);
+          m.set('MY_SIG_INFO', pk);
+          if (!get(r, 'MY_SIG')) m.set('MY_SIG', 'POTA');
+          if (tp) { m.set('SIG_INFO', tp); m.set('SIG', 'POTA'); }
+          rows.push(m);
+        }
+      }
+      outs.push({ name: flName([firstDate(recs), pk, 'pota']), records: rows, kind: 'pota' });
+    }
+  }
+  // SOTA 用（中身はまとめた1ファイルと同じ）。UTC の日付ごとに分けるかは選べる
+  if (so.exSota && sota) {
+    if (!so.exSotaDay) outs.push({ name: flName([d0, sota, 'sota']), records: joined, kind: 'sota' });
+    else {
+      const days = new Map();
+      joined.forEach(r => { const d = get(r, 'QSO_DATE'); if (!days.has(d)) days.set(d, []); days.get(d).push(r); });
+      const keys = [...days.keys()].sort();
+      for (const d of keys) outs.push({ name: flName([d, sota, 'sota']), records: days.get(d), kind: 'sota', sotaDay: keys.length > 1 ? d : '' });
     }
   }
   return outs;
@@ -630,14 +651,16 @@ function planOutputs(p = {}) {
 
 // ===================== 共通項目 =====================
 const $ = (id) => document.getElementById(id);
-const COMMON_IDS = ['c_station', 'c_grid', 'c_sota', 'c_sig', 'c_park1', 'c_park2', 'c_park3', 'c_jcc', 'c_qsl'];
+const COMMON_IDS = ['c_station', 'c_grid', 'c_sota', 'c_sig', 'c_park1', 'c_park2', 'c_jcc', 'c_qsl'];
+// 「ほかの公園」の欄（カンマか空白で区切る。4つ以上も入れられる。2026-12-05 から。前は公園2・3 の2つの欄）
+const splitParks = (v) => [...new Set(v.split(/[,\s]+/).map(x => x.trim().toUpperCase()).filter(Boolean))];
 
 function readCommon() {
   const g = (id) => $(id).value.trim();
   return {
     station: g('c_station'), grid: g('c_grid'), sota: g('c_sota'), sig: g('c_sig'),
-    parks: [g('c_park1'), g('c_park2'), g('c_park3')].filter(Boolean),
-    park1: g('c_park1'), subParks: [g('c_park2'), g('c_park3')].filter(Boolean),
+    parks: [...new Set([g('c_park1').toUpperCase(), ...splitParks(g('c_park2'))].filter(Boolean))],
+    park1: g('c_park1'), subParks: splitParks(g('c_park2')).filter(x => x !== g('c_park1').toUpperCase()),
     jcc: g('c_jcc'), qsl: g('c_qsl'),
   };
 }
@@ -749,8 +772,8 @@ function closeCommonDialog(apply) {
   const snap = commonSnap;
   commonSnap = null;
   if (apply) {
-    const settingsChanged = snap && ['c_park2', 'c_park3', 'c_jcc'].some(id => snap.vals[id] !== $(id).value);
-    // 元に戻すための控え（公園2・3・JCC/JCG は画面を開く前の値）。何か変わったときだけ積む
+    const settingsChanged = snap && ['c_park2', 'c_jcc'].some(id => snap.vals[id] !== $(id).value);
+    // 元に戻すための控え（ほかの公園・JCC/JCG は画面を開く前の値）。何か変わったときだけ積む
     const before = takeUndoSnap(snap ? snap.vals : undefined);
     const changed = applyCommon($('cTargetSel').checked ? 'sel' : 'all');
     if (changed || settingsChanged) pushUndo(before);
@@ -833,21 +856,21 @@ function closeOpenDialog(ok) {
 
 // ---- 「保存設定」の画面（仕様 11） ----
 // 画面で選んでいる分け方
-function dialogSaveOpts() { return { splitDate: $('opt_splitDate').checked, parkMode: $('opt_parkJoin').checked ? 'join' : 'sub' }; }
+function dialogSaveOpts() { return { exPota: $('opt_exPota').checked, exSota: $('opt_exSota').checked, exSotaDay: $('opt_exSotaDay').checked }; }
 function openSaveDialog() {
   if (!state.fileName) return;
   const so = loadSaveOpts();
-  $('opt_splitDate').checked = so.splitDate;
-  $(so.parkMode === 'join' ? 'opt_parkJoin' : 'opt_parkSub').checked = true;
+  $('opt_exPota').checked = so.exPota;
+  $('opt_exSota').checked = so.exSota;
+  $('opt_exSotaDay').checked = so.exSotaDay;
   refreshSaveDialog();
   $('saveDlg').showModal();
 }
-// 注意と作られるファイルの一覧を、選んでいる分け方に合わせる
+// 作られるファイルの一覧を、選んでいるチェックに合わせる（「日付ごとに分ける」は SOTA 用にチェックがあるときだけ押せる）
 function refreshSaveDialog() {
   const so = dialogSaveOpts();
-  const jw = $('joinWarn');
-  jw.hidden = so.parkMode !== 'join';
-  jw.textContent = '⚠ ' + JOIN_WARN;
+  $('opt_exSotaDay').disabled = !so.exSota;
+  $('opt_exSotaDay').closest('label').classList.toggle('off', !so.exSota);
   const ul = $('cPreview');
   ul.textContent = '';
   if (!state.records.length) return;
@@ -866,11 +889,11 @@ function closeSaveDialog(ok) {
 }
 
 // ===================== 元に戻す・やり直す（仕様 11「名前・項目名の変更・アップロードに要る列の削除・元に戻す」） =====================
-// 変える前に表の中身（QSO・列の並び・公園2・3・JCC/JCG）を控えておく。50 回まで
+// 変える前に表の中身（QSO・列の並び・ほかの公園・JCC/JCG）を控えておく。50 回まで
 const UNDO_MAX = 50;
 const undoStack = [], redoStack = [];
-const SAVE_SETTING_IDS = ['c_park2', 'c_park3', 'c_jcc'];
-// 今の中身の控え。vals で公園2・3・JCC/JCG の値を差し替えられる（「表に反映」は欄を書き換えたあとに控えるため）
+const SAVE_SETTING_IDS = ['c_park2', 'c_jcc'];
+// 今の中身の控え。vals でほかの公園・JCC/JCG の値を差し替えられる（「表に反映」は欄を書き換えたあとに控えるため）
 function takeUndoSnap(vals) {
   return {
     records: state.records.map(r => new Map(r)),
@@ -1529,13 +1552,13 @@ async function deleteSelectedColumns() {
   if (need.length) lines.unshift({ text: need.join('・') + ' が無いと、LoTW（TQSL）・POTA・SOTA にアップロードできません。', warn: true });
   if (cols.some(isFixedCol)) lines.push('いつも表に出る列は、空の列として残ります（あとで共通項目や右クリックで入れ直せます）。');
   if (cols.some(c => !isFixedCol(c))) lines.push('「※表から消えます」の列も、「元に戻す」（Ctrl+Z）で戻せます。');
-  if (cols.includes('MY_SIG_INFO') && readCommon().subParks.length) lines.push('公園2・3（保存の設定）も空にします（2fer・3fer の sub ファイルを作らなくなります）。');
+  if (cols.includes('MY_SIG_INFO') && readCommon().subParks.length) lines.push('ほかの公園（2fer・3fer。保存の設定）も空にします。');
   const ans = await showDialog(cols.length + 'つの項目を、全' + n + '件のQSOから削除しますか？', lines,
     [['cancel', 'やめる'], ['ok', '削除する', true]]);
   if (ans !== 'ok') return;
   pushUndo();
   for (const rec of state.records) for (const col of cols) rec.delete(col);
-  if (cols.includes('MY_SIG_INFO')) { $('c_park2').value = ''; $('c_park3').value = ''; }
+  if (cols.includes('MY_SIG_INFO')) $('c_park2').value = '';
   state.cols = state.cols.filter(c => isFixedCol(c) || !cols.includes(c));
   state.dirty = true;
   renderTable();
@@ -1869,7 +1892,7 @@ function updateFooter() {
   $('commonBtn').disabled = !loaded;
   $('saveOptBtn').disabled = !loaded;
   $('colResetBtn').disabled = !loaded;
-  // 表に入らない保存の設定（公園2・3・JCC/JCG）を見せて、忘れないようにする（仕様 11）
+  // 表に入らない保存の設定（ほかの公園・JCC/JCG）を見せて、忘れないようにする（仕様 11）
   const c = readCommon();
   const ss = $('saveSettings');
   ss.hidden = !loaded;
@@ -1882,8 +1905,8 @@ function updateFooter() {
 
 // 分け方の説明（保存の欄の右端に1行で）
 function saveRuleText(so) {
-  return (so.splitDate ? '日付ごとに分ける' : '日付では分けない') + '・2fer は' +
-    (so.parkMode === 'join' ? '1つにまとめる（POTA ではエラーの可能性）' : '公園ごと');
+  return '作るファイル: まとめた1ファイル' + (so.exPota ? '・POTA 用（公園ごと）' : '') +
+    (so.exSota ? '・SOTA 用' + (so.exSotaDay ? '（日付ごと）' : '') : '');
 }
 
 // ===================== 開く =====================
@@ -1950,12 +1973,11 @@ async function openAndAsk(file) {
   if (opts) await openFile(file, opts);
 }
 
-// ファイルを開いたとき: 保存の設定（公園2・3。JCC/JCG は空にする）をファイルから入れ、QSL MSG の「自動で作る」を決める（仕様 3.1・11）。
+// ファイルを開いたとき: 保存の設定（ほかの公園。JCC/JCG は空にする）をファイルから入れ、QSL MSG の「自動で作る」を決める（仕様 3.1・11）。
 // 表に入る欄は、ダイアログを開くたびに表から入れ直す（fillCommonFromTable）
 function initCommonOnOpen() {
   const parks = state.fileParks || [];
-  $('c_park2').value = parks[1] || '';
-  $('c_park3').value = parks[2] || '';
+  $('c_park2').value = parks.slice(1).join(', '); // 2つ目から全部（4つ以上も）
   $('c_jcc').value = ''; // ファイル名からは入れない（仕様 11）
   // 「自動で作る」は覚えている値。ファイルの QSLMSG が自動の文と違えば、そのファイルのあいだだけチェックを外す（文を消さないため）
   fillCommonFromTable();
@@ -2042,11 +2064,20 @@ function askFileNames(outs) {
         + 'このツールは公園・山ごとには分けません。場所ごとに分けるときは、場所ごとのログを別々に開いて保存してください。';
       body.appendChild(wp);
     }
-    for (const o of outs) {
-      if (!o.joined) continue;
+    // 2fer・3fer でまとめた1ファイルだけのとき（POTA 用を作らないとき）は、POTA に上げるファイルを知らせる
+    const all = outs.find(o => o.kind === 'all');
+    if (all && all.joined && !outs.some(o => o.kind === 'pota')) {
       const wp = document.createElement('p');
       wp.className = 'warn';
-      wp.textContent = '⚠ ' + o.name + ' は、公園を「' + o.joined.join(',') + '」のようにつなげて1つにまとめています。' + JOIN_WARN;
+      wp.textContent = '⚠ ' + all.name + ' は、公園を「' + all.joined.join(',') + '」のようにつなげています。' + JOIN_WARN
+        + ' POTA には、「保存設定」の「POTA 用のファイルも作る」で作った公園ごとのファイルを上げてください。';
+      body.appendChild(wp);
+    }
+    // SOTA 用を日付で分けたとき、4 交信未満の日
+    for (const sd of sotaShortDays(outs)) {
+      const wp = document.createElement('p');
+      wp.className = 'warn';
+      wp.textContent = '⚠ SOTA: ' + sd.date + '（UTC）は ' + sd.n + ' 交信だけです（4 交信未満なので、分けたこの日の分は運用の点数になりません）。';
       body.appendChild(wp);
     }
     const err = document.createElement('p');

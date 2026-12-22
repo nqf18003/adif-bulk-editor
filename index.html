@@ -196,6 +196,7 @@
       <select id="opt_enc"><option value="utf-8">UTF-8</option><option value="shift_jis">Shift_JIS（ターボ HAMLOG など）</option></select></label>
     <span class="hint" id="encHint"></span>
   </div>
+  <p class="warn" id="openWarn" hidden></p>
   <!-- 上から 項目の整列（並び順はいつも見せる）→ 開いたときに直すこと（2026-12-04 ユーザーの希望）。
        ふだんは変えないので、2つまとめて三角形で開く形にし、開くたびに閉じておく。閉じていても今の選択を1行で見せる -->
   <details id="openOptBox" class="csecbox">
@@ -390,6 +391,41 @@ const tableOrder = () => ORDER.filter(k => !(state.potaNew ? LEGACY_POTA : NEW_P
 const isPotaNew = (recs) => recs.some(r => (r.get('MY_POTA_REF') || '').trim());
 // カンマでつないだ公園を分ける（@地域コードは付けたまま）
 const splitRefs = (v) => [...new Set(String(v || '').split(',').map(x => x.trim().toUpperCase()).filter(Boolean))];
+const recVal = (r, k) => (r.get(k) || '').trim();
+// SIG・MY_SIG が POTA か（空も POTA として扱う）。WWFF・行事などの値は、公園として分けたり大文字にしたりしない（仕様 11）
+const isPotaSig = (v) => ['', 'POTA'].includes(String(v || '').trim().toUpperCase());
+// その QSO に書いてある自分の公園。MY_POTA_REF があればそこ、無ければ MY_SIG_INFO（仕様 11。QSO ごとに見る）
+function ownParks(r) {
+  const n = splitRefs(recVal(r, 'MY_POTA_REF'));
+  if (n.length) return n;
+  return isPotaSig(recVal(r, 'MY_SIG')) ? splitRefs(recVal(r, 'MY_SIG_INFO')) : [];
+}
+// 相手の公園。SIG が空のときは、公園番号の形のときだけ公園とみなす
+function theirParks(r) {
+  const n = splitRefs(recVal(r, 'POTA_REF'));
+  if (n.length) return n;
+  const refs = isPotaSig(recVal(r, 'SIG')) ? splitRefs(recVal(r, 'SIG_INFO')) : [];
+  return recVal(r, 'SIG') || refs.every(x => /^[A-Z0-9]{1,4}-\d{4,5}(@|$)/.test(x)) ? refs : [];
+}
+// 「ほかの公園」（subs）も足した公園を返す関数を作る。公園の無い QSO には足さない
+// （どの QSO にも公園が無いときだけ、ほかの公園を詰めて使う。仕様 11「公園欄の詰め方」）
+function parksResolver(records, subs) {
+  const any = records.some(r => ownParks(r).length);
+  return (r) => {
+    const own = ownParks(r);
+    if (!subs.length || (!own.length && (any || !isPotaSig(recVal(r, 'MY_SIG'))))) return own;
+    return [...new Set([...own, ...subs])];
+  };
+}
+// QSO に自分の公園を書く（もとからある項目に。両方あれば両方）
+function setParks(m, list) {
+  const v = list.join(','), hasNew = !!recVal(m, 'MY_POTA_REF');
+  if (hasNew) m.set('MY_POTA_REF', v);
+  if (isPotaSig(recVal(m, 'MY_SIG')) && (!hasNew || recVal(m, 'MY_SIG_INFO'))) {
+    m.set('MY_SIG_INFO', v);
+    if (!hasNew && !recVal(m, 'MY_SIG')) m.set('MY_SIG', 'POTA');
+  }
+}
 // 前の版の初めの順（ADIF Master の出力の順。仕様 6.3）。前の版が覚えたこの順は、1回だけ消す（下の ORDER_V2_KEY）
 const OLD_ORDER = ['CALL', 'STATION_CALLSIGN', 'BAND', 'MODE', 'FREQ', 'MY_GRIDSQUARE', 'MY_SOTA_REF', 'MY_SIG',
   'MY_SIG_INFO', 'QSO_DATE', 'TIME_ON', 'RST_RCVD', 'RST_SENT', 'SOTA_REF', 'SIG', 'SIG_INFO', 'GRIDSQUARE', 'QSLMSG'];
@@ -467,39 +503,61 @@ if (lsGet(ORDER_V2_KEY) !== '1') {
 function detectEncoding(bytes) {
   try { new TextDecoder('utf-8', { fatal: true }).decode(bytes); return 'utf-8'; } catch (e) { return 'shift_jis'; }
 }
-// バイト単位で読む（長さはバイト数のため。全角が入っても壊れない）。enc は 'utf-8' か 'shift_jis'
+// バイト単位で読む（長さはバイト数のため。全角が入っても壊れない）。enc は 'utf-8' か 'shift_jis'。
+// 返す配列の warn: noEor = 最後の QSO に <EOR> が無かった、badLen = 長さが合わず、次の項目の前で切った数
+const HEADER_FIELD = /^(ADIF_VER|PROGRAMID|PROGRAMVERSION|CREATED_TIMESTAMP|USERDEF\d+)$/;
 function parseAdif(bytes, enc = 'utf-8') {
   const dec = new TextDecoder(enc);
   const n = bytes.length;
+  // 1バイト = 1文字の写し（目印を探すため。位置はバイトの位置と同じ）
+  const txt = new TextDecoder('windows-1252', { ignoreBOM: true }).decode(bytes);
   let pos = 0;
-  // ヘッダー: 先頭が '<' でなければヘッダーあり → <EOH> まで読み飛ばす
+  // ヘッダー: 先頭が '<' でなければヘッダーあり → <EOH> の後ろから読む。<EOH> が無ければ、初めから QSO として読む（仕様 11）
   let first = 0;
   while (first < n && (bytes[first] === 0x20 || bytes[first] === 0x09 || bytes[first] === 0x0d || bytes[first] === 0x0a || bytes[first] === 0xef || bytes[first] === 0xbb || bytes[first] === 0xbf)) first++;
-  const hasHeader = first < n && bytes[first] !== 0x3c;
+  const eoh = /<\s*eoh\s*>/i.exec(txt);
+  if (eoh && first < n && bytes[first] !== 0x3c) pos = eoh.index + eoh[0].length;
   const records = [];
+  const warn = { noEor: false, badLen: 0 };
   let cur = new Map();
-  let inHeader = hasHeader;
+  const push = () => {
+    if (!eoh && !records.length) for (const k of [...cur.keys()]) if (HEADER_FIELD.test(k)) cur.delete(k);
+    if (cur.size) records.push(cur);
+    cur = new Map();
+  };
   while (pos < n) {
     // 次の '<' を探す
     while (pos < n && bytes[pos] !== 0x3c) pos++;
     if (pos >= n) break;
     let end = pos + 1;
-    while (end < n && bytes[end] !== 0x3e) end++;
+    while (end < n && bytes[end] !== 0x3e && bytes[end] !== 0x3c) end++;
     if (end >= n) break;
+    if (bytes[end] === 0x3c) { pos = end; continue; } // 閉じていない '<' は飛ばす
     const tag = dec.decode(bytes.subarray(pos + 1, end));
     pos = end + 1;
     const parts = tag.split(':');
     const name = parts[0].trim().toUpperCase();
-    if (name === 'EOH') { inHeader = false; cur = new Map(); continue; }
-    if (name === 'EOR') {
-      if (!inHeader && cur.size) records.push(cur);
-      cur = new Map();
-      continue;
-    }
+    if (name === 'EOH') { cur = new Map(); continue; }
+    if (name === 'EOR') { push(); continue; }
     if (parts.length < 2) continue;
     const len = parseInt(parts[1], 10);
     if (!(len >= 0)) continue;
     let stop = Math.min(n, pos + len);
+    // 長さが大きすぎて次の項目までのみ込むとき（ファイルの終わりを越える、または中に次の項目があり、後ろが項目の始まりでない）は、
+    // 次の項目の前で切る。後ろの QSO を消さないため（仕様 11）
+    const re = /<\s*eor\s*>|<[A-Za-z][A-Za-z0-9_]*:\d+(:[A-Za-z])?>/gi;
+    re.lastIndex = pos;
+    const over = pos + len > n;
+    if (over || txt.slice(pos, stop).includes('<')) {
+      const m = re.exec(txt);
+      let q = stop;
+      while (q < n && /\s/.test(txt[q])) q++;
+      if (over || (m && m.index < stop && q < n && bytes[q] !== 0x3c)) {
+        stop = m ? m.index : n;
+        while (stop > pos && /\s/.test(txt[stop - 1])) stop--;
+        warn.badLen++;
+      }
+    }
     // 長さを「文字数」で書くソフトのため（全角が入るとバイト数より短くなる）: 値に全角があり、
     // 長さの後ろから次の '<' までに空白以外が残っていれば、そこまでを値とする（仕様 11）
     let multi = false;
@@ -513,27 +571,34 @@ function parseAdif(bytes, enc = 'utf-8') {
     }
     const value = dec.decode(bytes.subarray(pos, stop));
     pos = stop;
-    if (inHeader || !name) continue;
+    if (!name) continue;
     cur.set(name, value);
   }
+  // 最後の QSO に <EOR> が無くても消さない（CALL か QSO_DATE があれば QSO とみなす。仕様 11）
+  if (cur.get('CALL') || cur.get('QSO_DATE')) { warn.noEor = true; push(); }
+  records.warn = warn;
   return records;
 }
 
 // ファイルを開いた時点の変換（仕様 4。OPERATOR・QSO_DATE_OFF は開くときの選択による。仕様 11）
-function autoConvert(rec, opts) {
+function autoConvert(rec, opts, splitPark) {
   const out = new Map();
+  // 空の STATION_CALLSIGN は、無いものとして扱う（仕様 11）
+  const noStation = !recVal(rec, 'STATION_CALLSIGN');
   for (const [k, v] of rec) {
     if (k === 'QSO_DATE_OFF' && opts.dropDateOff) continue;
+    if (k === 'STATION_CALLSIGN' && opts.convertOp && noStation && recVal(rec, 'OPERATOR')) continue;
     if (k === 'OPERATOR' && opts.convertOp) {
       // 項目名を変える。STATION_CALLSIGN がすでにあれば変えず、同じ値なら OPERATOR を消し、違う値なら残す（社団局など。仕様 11）
-      if (!rec.has('STATION_CALLSIGN')) { out.set('STATION_CALLSIGN', v); continue; }
+      if (noStation) { out.set('STATION_CALLSIGN', v); continue; }
       const same = (rec.get('STATION_CALLSIGN') || '').trim().toUpperCase() === v.trim().toUpperCase();
       if (same) continue;
       out.set(k, v);
       continue;
     }
-    // 公園がカンマでつながっていたら（移動運用ログの 2fer・3fer）、1つ目の公園にそろえる。全部の公園は開くときに公園1〜3の欄へ入れる（仕様 11）
-    if (k === 'MY_SIG_INFO' && v.includes(',')) {
+    // 公園がカンマでつながっていたら（移動運用ログの 2fer・3fer）、1つ目の公園にそろえる。残りは開くときに「ほかの公園」の欄へ入れる。
+    // 全部の QSO で同じ公園のときだけ（splitPark）。違うときは、公園が消えたりほかの QSO に付いたりしないよう、セルにつないだまま出す（仕様 11）
+    if (k === 'MY_SIG_INFO' && splitPark && v.includes(',')) {
       out.set(k, v.split(',').map(s => s.trim()).filter(Boolean)[0] || '');
       continue;
     }
@@ -588,10 +653,11 @@ function makeFileName(date, sota, parks, jcc) {
 }
 
 // 1つのファイルに、公園（MY_SIG_INFO か MY_POTA_REF）・山（MY_SOTA_REF）が2つ以上あれば、その説明を返す（仕様 11。分けずに知らせるだけ）
-function mixedPlaces(recs, parkKey = 'MY_SIG_INFO') {
+function mixedPlaces(recs) {
   const out = [];
-  for (const [key, label] of [[parkKey, '公園'], ['MY_SOTA_REF', '山']]) {
-    const vals = [...new Set(recs.map(r => (r.get(key) || '').trim()))];
+  const park = (r) => recVal(r, 'MY_POTA_REF') || recVal(r, 'MY_SIG_INFO');
+  for (const [f, label] of [[park, '公園'], [(r) => recVal(r, 'MY_SOTA_REF'), '山']]) {
+    const vals = [...new Set(recs.map(f))];
     if (vals.length > 1) out.push(label + '（' + vals.map(v => v || '空').join('・') + '）');
   }
   return out;
@@ -605,11 +671,10 @@ function planOutputs(p = {}) {
   const so = p.saveOpts || loadSaveOpts();
   if (!records.length) return [];
   const potaNew = p.records ? isPotaNew(records) : state.potaNew;
-  const myKey = potaNew ? 'MY_POTA_REF' : 'MY_SIG_INFO';
   const subParks = potaNew ? [] : c.subParks; // ほかの公園（旧ソフトのファイルのときだけ。表に入らない保存の設定）
-  const get = (r, k) => (r.get(k) || '').trim();
-  // その QSO の自分の公園（新しい項目: MY_POTA_REF のカンマ区切り。従来: 表の MY_SIG_INFO ＋ ほかの公園）
-  const parksOf = (r) => potaNew ? splitRefs(get(r, 'MY_POTA_REF')) : [...new Set([get(r, 'MY_SIG_INFO').toUpperCase(), ...subParks].filter(Boolean))];
+  const get = recVal;
+  // その QSO の自分の公園（書いてある公園 ＋ ほかの公園）
+  const parksOf = parksResolver(records, subParks);
   const firstDate = (recs) => recs.map(r => get(r, 'QSO_DATE')).filter(Boolean).sort()[0] || '';
   const outs = [];
   // まとめた1ファイル（いつも作る）。従来の項目で 2fer・3fer なら MY_SIG_INFO を JP-0001,JP-0002 のようにつなげる（新しい項目はもとから1つのセルにつないである）
@@ -617,16 +682,14 @@ function planOutputs(p = {}) {
     const m = new Map(r);
     if (potaNew) return m;
     const ps = parksOf(r);
-    if (ps.length) {
-      m.set('MY_SIG_INFO', ps.join(','));
-      if (!get(r, 'MY_SIG')) m.set('MY_SIG', 'POTA');
-    }
+    if (ps.length) setParks(m, ps);
     return m;
   });
   const d0 = firstDate(records);
   const sota = get(records[0], 'MY_SOTA_REF');
-  const parks0 = parksOf(records[0]);
-  outs.push({ name: makeFileName(d0, sota, parks0, c.jcc), records: joined, mixed: mixedPlaces(records, myKey), kind: 'all' });
+  // 名前に入れる公園（公園でない MY_SIG_INFO は、そのままの値）
+  const parks0 = parksOf(records[0]).length ? parksOf(records[0]) : [get(records[0], 'MY_SIG_INFO')];
+  outs.push({ name: makeFileName(d0, sota, parks0, c.jcc), records: joined, mixed: mixedPlaces(records), kind: 'all' });
   // POTA のログを公園ごとにも（開いたファイルと同じ項目で）。自分の公園を1つにし、相手の公園がカンマでつながっていれば行を分ける。日付では分けない
   if (so.exPark) {
     const allParks = [...new Set(records.flatMap(parksOf))];
@@ -634,14 +697,16 @@ function planOutputs(p = {}) {
       const recs = records.filter(r => parksOf(r).includes(pk));
       const rows = [];
       for (const r of recs) {
-        // 相手の公園: POTA_REF があればそこ、無ければ SIG_INFO（仕様 11）
-        const theirKey = get(r, 'POTA_REF') ? 'POTA_REF' : 'SIG_INFO';
-        const theirs = splitRefs(get(r, theirKey));
+        // 相手の公園: POTA_REF があればそこ、無ければ SIG_INFO（POTA のときだけ。仕様 11）
+        const theirs = theirParks(r);
         for (const tp of (theirs.length > 1 ? theirs : [null])) {
           const m = new Map(r);
-          m.set(myKey, pk);
-          if (!potaNew && !get(r, 'MY_SIG')) m.set('MY_SIG', 'POTA');
-          if (tp) { m.set(theirKey, tp); if (theirKey === 'SIG_INFO') m.set('SIG', 'POTA'); }
+          setParks(m, [pk]);
+          if (tp) {
+            const hasNew = !!get(r, 'POTA_REF');
+            if (hasNew) m.set('POTA_REF', tp);
+            if (get(r, 'SIG_INFO') && isPotaSig(get(r, 'SIG'))) { m.set('SIG_INFO', tp); if (!hasNew) m.set('SIG', 'POTA'); }
+          }
           rows.push(m);
         }
       }
@@ -668,10 +733,12 @@ const splitParks = (v) => [...new Set(v.split(/[,\s]+/).map(x => x.trim().toUppe
 
 function readCommon() {
   const g = (id) => $(id).value.trim();
+  // 公園1 の欄に「JP-0001,JP-0002」と書いたら、2つ目からは「ほかの公園」として扱う（POTA 以外の My SIG では、そのままの値）
+  const p1 = state.potaNew || isPotaSig(g('c_sig')) ? splitRefs(g('c_park1')) : [g('c_park1')].filter(Boolean);
+  const parks = [...new Set([...p1, ...splitParks(g('c_park2'))])];
   return {
     station: g('c_station'), grid: g('c_grid'), sota: g('c_sota'), sig: g('c_sig'),
-    parks: [...new Set([g('c_park1').toUpperCase(), ...splitParks(g('c_park2'))].filter(Boolean))],
-    park1: g('c_park1'), subParks: splitParks(g('c_park2')).filter(x => x !== g('c_park1').toUpperCase()),
+    parks, park1: p1[0] || '', subParks: parks.filter(x => x !== p1[0]),
     jcc: g('c_jcc'), qsl: g('c_qsl'),
   };
 }
@@ -712,6 +779,7 @@ function commonFields() {
 function commonValue(id, col) {
   const v = $(id).value.trim();
   if (col === 'MY_POTA_REF' && v) return readCommon().parks.join(',');
+  if (col === 'MY_SIG_INFO') return readCommon().park1;
   return v;
 }
 
@@ -723,17 +791,48 @@ function targetRows(target) {
   return [...rows].filter(r => r < state.records.length).sort((a, b) => a - b);
 }
 
-// 欄の値を表に入れる。空の欄は変えない。変わったセルの数を返す
-function applyCommon(target = 'all') {
+// 「ほかの公園」を、表の各 QSO の MY_SIG_INFO につないで入れ、欄を空にする（QSO ごとに公園が違うことになるとき。仕様 11）
+function subsIntoTable(subs) {
+  if (state.potaNew || !subs.length) return;
+  const parksOf = parksResolver(state.records, subs);
+  const lists = state.records.map(parksOf);
+  state.records.forEach((r, i) => { if (lists[i].length) setParks(r, lists[i]); });
+  $('c_park2').value = '';
+}
+
+// 欄の値を表に入れる。空の欄は変えない。変わったセルの数を返す。filled: 画面を開いたときの欄の値（公園の欄を変えたか調べるため）
+function applyCommon(target = 'all', filled = null) {
   const rows = targetRows(target);
   let changed = 0;
+  const set = (rec, k, v) => { if (rec.get(k) !== v) { rec.set(k, v); changed++; } };
+  const c = readCommon();
+  const parkChanged = !filled || ['c_park1', 'c_park2'].some(id => filled[id] !== $(id).value);
+  // 一部の行だけに公園を入れるとき・POTA 以外の My SIG でほかの公園があるときは、セルにつないで入れる。
+  // 「ほかの公園」の欄は全部の QSO に効くので、選んでいない行に付かないようにするため（仕様 11）
+  const joinIn = !state.potaNew && ((rows.length < state.records.length && parkChanged) || (!isPotaSig(c.sig) && c.subParks.length > 0));
+  if (joinIn) {
+    const oldSubs = filled ? splitParks(filled.c_park2) : [];
+    const own = rows.map(r => isPotaSig(c.sig) ? ownParks(state.records[r]).filter(x => !oldSubs.includes(x)) : [recVal(state.records[r], 'MY_SIG_INFO')].filter(Boolean));
+    subsIntoTable(oldSubs);
+    $('c_park2').value = '';
+    rows.forEach((r, i) => {
+      const v = [...new Set([...(c.park1 ? [c.park1] : own[i]), ...c.subParks])].join(',');
+      if (!v) return;
+      const rec = state.records[r];
+      set(rec, 'MY_SIG_INFO', v);
+      if (!c.sig && !recVal(rec, 'MY_SIG')) set(rec, 'MY_SIG', 'POTA');
+    });
+  }
   for (const [id, col] of commonFields()) {
+    if (joinIn && id === 'c_park1') continue;
     const v = commonValue(id, col);
     if (!v) continue;
-    for (const r of rows) {
-      const rec = state.records[r];
-      if (rec.get(col) !== v) { rec.set(col, v); changed++; }
-    }
+    for (const r of rows) set(state.records[r], col, v);
+  }
+  // 公園1 の欄にカンマで書いた分は、ほかの公園の欄へ移す
+  if (!joinIn && !state.potaNew && c.park1 && $('c_park1').value.includes(',') && isPotaSig(c.sig)) {
+    $('c_park1').value = c.park1;
+    $('c_park2').value = c.subParks.join(', ');
   }
   if (changed) state.dirty = true;
   renderTable();
@@ -755,6 +854,11 @@ function fillCommonFromTable() {
       const ps = v === null ? [] : splitRefs(v);
       $('c_park1').value = ps[0] || '';
       $('c_park2').value = ps.slice(1).join(', ');
+    } else if (id === 'c_park1' && v && v.includes(',') && isPotaSig(same('MY_SIG') || '')) {
+      // 全部の QSO が同じ「JP-0001,JP-0002」なら、公園1とほかの公園に分けて出す（ほかの公園の欄の分も残す）
+      const ps = splitRefs(v);
+      $('c_park1').value = ps[0] || '';
+      $('c_park2').value = [...new Set([...ps.slice(1), ...splitParks($('c_park2').value)])].filter(x => x !== ps[0]).join(', ');
     } else $(id).value = v === null ? '' : v;
     const note = document.querySelector('[data-note="' + (col === state.stationKey ? 'STATION_CALLSIGN' : col === 'MY_POTA_REF' ? 'MY_SIG_INFO' : col) + '"]');
     if (note) note.textContent = v === null ? 'QSOごとに違います（空なら変えません）' : '';
@@ -768,7 +872,7 @@ function fillCommonFromTable() {
   showParkMode();
   const q = same('QSLMSG');
   const qn = document.querySelector('[data-note="QSLMSG"]');
-  if ($('qslAuto').checked) { $('c_qsl').value = buildQslMsg(); if (qn) qn.textContent = ''; }
+  if ($('qslAuto').checked) { $('c_qsl').value = buildQslMsg(); if (qn) qn.textContent = q === null ? 'QSOごとに違います（反映すると自動の文にそろいます）' : ''; }
   else { $('c_qsl').value = q === null ? '' : q; if (qn) qn.textContent = q === null ? 'QSOごとに違います（空なら変えません）' : ''; }
 }
 
@@ -780,7 +884,7 @@ function showParkMode() {
   $('c_park1').title = nw ? 'POTA公園1（ほかの公園とカンマでつないで、表の MY_POTA_REF に入ります）' : 'POTA公園1（表の MY_SIG_INFO に入ります）';
   $('parkHint').textContent = nw
     ? 'このファイルは公園を MY_POTA_REF に書いています。公園1とほかの公園（2fer・3fer。カンマか空白で区切る）を「JP-0001,JP-0002」のようにつないで、表の MY_POTA_REF に入れます。My SIG は使いません。保存もこの項目のままです。'
-    : '公園1 は表の MY_SIG_INFO に入ります。ほかの公園（2fer・3fer）はカンマか空白で区切って入れます。表には入らず、保存するファイルの中身と名前に使います（まとめた1ファイルでは公園をカンマでつなぎます）。';
+    : '公園1 は表の MY_SIG_INFO に入ります。ほかの公園（2fer・3fer）はカンマか空白で区切って入れます。表には入らず、保存するファイルの中身と名前に使います（まとめた1ファイルでは公園をカンマでつなぎます）。「選択中のセルがある行だけ」に反映するときは、その行の MY_SIG_INFO に「JP-0001,JP-0002」のようにつないで入れます。';
 }
 
 // 「やめる」で戻すために、開いたときの値を覚えておく
@@ -795,8 +899,9 @@ function takeCommonSnap() {
 function openCommonDialog() {
   const dlg = $('commonDlg');
   if (!state.fileName) return;
-  if (!dlg.open) fillCommonFromTable();
   takeCommonSnap();
+  if (!dlg.open) fillCommonFromTable();
+  commonSnap.filled = Object.fromEntries(COMMON_IDS.map(id => [id, $(id).value]));
   const n = state.records.length, ns = targetRows('sel').length;
   $('cTargetAllText').textContent = 'すべてのQSO（' + n + '件）';
   $('cTargetSelText').textContent = '選択中のセルがある行だけ（' + ns + '件）';
@@ -812,10 +917,10 @@ function closeCommonDialog(apply) {
   const snap = commonSnap;
   commonSnap = null;
   if (apply) {
-    const settingsChanged = snap && ['c_park2', 'c_jcc'].some(id => snap.vals[id] !== $(id).value);
+    const settingsChanged = snap && ['c_park2', 'c_jcc'].some(id => snap.filled[id] !== $(id).value);
     // 元に戻すための控え（ほかの公園・JCC/JCG は画面を開く前の値）。何か変わったときだけ積む
     const before = takeUndoSnap(snap ? snap.vals : undefined);
-    const changed = applyCommon($('cTargetSel').checked ? 'sel' : 'all');
+    const changed = applyCommon($('cTargetSel').checked ? 'sel' : 'all', snap ? snap.filled : null);
     if (changed || settingsChanged) pushUndo(before);
     if (settingsChanged) state.dirty = true;
   } else if (snap) {
@@ -841,6 +946,11 @@ function refreshOpenDialog() {
   $('oFileName').textContent = p.file.name + '（' + raw.length + '件）';
   $('opt_enc').value = p.enc;
   $('encHint').textContent = p.enc === p.autoEnc ? '（自動で見分けました。保存は UTF-8）' : '（保存は UTF-8）';
+  const ws = [];
+  if (raw.warn.noEor) ws.push('最後の QSO に終わりの印（<EOR>）がありません。ファイルが途中で切れているかもしれません（読めた分は表に入れます）。');
+  if (raw.warn.badLen) ws.push('長さの合わない項目が ' + raw.warn.badLen + ' 個ありました。次の項目の前までを値として読みました。');
+  $('openWarn').textContent = ws.map(x => '⚠ ' + x).join(' ');
+  $('openWarn').hidden = !ws.length;
   // チェックはファイルに無くても選べる（次からの設定として覚える。2026-12-04 ユーザーの希望）。件数だけ知らせる
   for (const [cntId, key] of [['cntOp', 'OPERATOR'], ['cntOff', 'QSO_DATE_OFF']]) {
     const n = raw.filter(r => r.has(key)).length;
@@ -935,6 +1045,7 @@ function takeUndoSnap(vals) {
   return {
     records: state.records.map(r => new Map(r)),
     cols: state.cols.slice(),
+    potaNew: state.potaNew, stationKey: state.stationKey,
     vals: Object.fromEntries(SAVE_SETTING_IDS.map(id => [id, vals && id in vals ? vals[id] : $(id).value])),
   };
 }
@@ -950,6 +1061,8 @@ function clearUndo() { undoStack.length = 0; redoStack.length = 0; updateUndoBut
 function restoreSnap(s) {
   state.records = s.records.map(r => new Map(r));
   state.cols = s.cols.slice();
+  state.potaNew = s.potaNew;
+  state.stationKey = s.stationKey;
   for (const id of SAVE_SETTING_IDS) $(id).value = s.vals[id];
   if (lsGet(TABLE_COLS_KEY) !== null) saveColumnOrder();
   state.dirty = true;
@@ -1010,6 +1123,19 @@ function orderColumns(list) {
   for (const c of list) if (!out.includes(c)) out.push(c);
   return out;
 }
+// 足りない列を足す: いつも表に出る列と、SIG_INFO があるときの SIG（SIG は自動で入るので、見えないまま保存しないように。仕様 11）
+function ensureCols() {
+  const fixed = withStation(tableOrder());
+  fixed.forEach((c, i) => {
+    if (state.cols.includes(c)) return;
+    let at = -1;
+    for (let j = i - 1; j >= 0 && at < 0; j--) at = state.cols.indexOf(fixed[j]);
+    state.cols.splice(at + 1, 0, c);
+  });
+  if (state.cols.includes('SIG_INFO') && !state.cols.includes('SIG')) state.cols.splice(state.cols.indexOf('SIG_INFO'), 0, 'SIG');
+}
+// 「Station Callsign or Operator」欄の行き先: STATION_CALLSIGN に値が無く OPERATOR にあれば OPERATOR（仕様 11）
+const pickStationKey = () => (!colHasValue('STATION_CALLSIGN') && colHasValue('OPERATOR') ? 'OPERATOR' : 'STATION_CALLSIGN');
 // 1回だけ: 前の版で覚えた表の並びで RST_RCVD が RST_SENT より前なら、2つを入れ替える（SENT → RCVD の順。仕様 11）
 const RST_V1_KEY = 'adifBulkEditor.rstOrderV1';
 if (lsGet(RST_V1_KEY) !== '1') {
@@ -1144,6 +1270,10 @@ function resetColWidth(c) {
   applyColWidth(c, 0);
 }
 
+// 改行のある値（NOTES など）: 1行の欄では改行が消えるので、「↵」で見せて、書き戻すときに改行に戻す（仕様 11）
+const toCell = (v) => v.replace(/\r\n|\r|\n/g, '↵');
+const fromCell = (v, prev) => (!v.includes('↵') || prev.includes('↵') ? v : v.replace(/↵/g, /\n/.test(prev) && !/\r\n/.test(prev) ? '\n' : '\r\n'));
+
 function renderTable() {
   const wrap = $('tableWrap');
   wrap.textContent = '';
@@ -1160,6 +1290,7 @@ function renderTable() {
       d.appendChild(b);
     }
     wrap.appendChild(d);
+    clearSelection();
     updateFooter();
     return;
   }
@@ -1195,7 +1326,7 @@ function renderTable() {
       td.dataset.c = c;
       const inp = document.createElement('input');
       inp.type = 'text';
-      inp.value = rec.get(col) || '';
+      inp.value = toCell(rec.get(col) || '');
       inp.size = 1; // 幅は列名の幅で決める（applyColWidth）
       inp.setAttribute('aria-label', (i + 1) + '行目 ' + col);
       inp.addEventListener('input', () => {
@@ -1230,21 +1361,26 @@ function setCellValue(r, c, v, updateInput) {
   const col = cols[c];
   const rec = state.records[r];
   if (!rec || !col) return;
+  v = fromCell(v, rec.get(col) || '');
   if (v === '') rec.delete(col); else rec.set(col, v);
   state.dirty = true;
   if (updateInput) {
     const inp = cellInput(r, c);
-    if (inp) inp.value = v;
+    if (inp) inp.value = toCell(v);
     refitColumn(c);
   }
-  // P2P: 相手の公園（SIG_INFO）を入れたら、SIG が空なら POTA を入れる
-  if (col === 'SIG_INFO' && v.trim() && !(rec.get('SIG') || '').trim()) {
-    rec.set('SIG', 'POTA');
-    const sigInp = cellInput(r, cols.indexOf('SIG'));
-    if (sigInp) sigInp.value = 'POTA';
-    refitColumn(cols.indexOf('SIG'));
+  // P2P: 相手の公園（SIG_INFO）を入れたら、SIG が空なら POTA を入れる。SIG_INFO を空にしたら、SIG の POTA も消す（仕様 11）
+  if (col === 'SIG_INFO') {
+    const sig = recVal(rec, 'SIG');
+    const next = v.trim() && !sig ? 'POTA' : !v.trim() && sig === 'POTA' ? '' : null;
+    if (next !== null) {
+      if (next) rec.set('SIG', next); else rec.delete('SIG');
+      const sigInp = cellInput(r, cols.indexOf('SIG'));
+      if (sigInp) sigInp.value = next;
+      refitColumn(cols.indexOf('SIG'));
+    }
   }
-  if (col === 'QSO_DATE' || col === 'MY_SOTA_REF' || col === 'MY_SIG_INFO' || col === 'MY_POTA_REF') updateFooter();
+  if (col === 'QSO_DATE' || col === 'MY_SOTA_REF' || col === 'MY_SIG' || col === 'MY_SIG_INFO' || col === 'MY_POTA_REF') updateFooter();
 }
 
 function cellInput(r, c) {
@@ -1619,6 +1755,7 @@ async function deleteSelectedColumns() {
   for (const rec of state.records) for (const col of cols) rec.delete(col);
   if (cols.includes('MY_SIG_INFO')) $('c_park2').value = '';
   state.cols = state.cols.filter(c => isFixedCol(c) || !cols.includes(c));
+  ensureCols();
   state.dirty = true;
   renderTable();
 }
@@ -1753,6 +1890,14 @@ function toHalfWidth(s) {
     .replace(/\u3000/g, ' ')
     .replace(/(?<=[A-Za-z0-9])[ー‐‑−–—―](?=[A-Za-z0-9])/g, '-');
 }
+// 欄の中身を大文字に。日本語入力の途中で書き換えると文字が重なるので、確定してから呼ぶ（仕様 11）
+function upperInput(el) {
+  const v = el.value.toUpperCase();
+  if (v === el.value) return;
+  const p = el.selectionStart;
+  el.value = v;
+  el.setSelectionRange(p, p);
+}
 // 文字の欄の中身を半角に直す（直したら true）。カーソルの位置はそのまま（文字数は変わらない）
 function halfWidthInput(el) {
   if (!el || !((el.tagName === 'INPUT' && (el.type === 'text' || el.type === 'search')) || el.tagName === 'TEXTAREA')) return false;
@@ -1810,7 +1955,8 @@ function askNewColumn(where, rename) {
     err.className = 'err';
     err.id = 'newColErr';
     body.append(grid, list, hint, err);
-    nameIn.addEventListener('input', () => { const p = nameIn.selectionStart; nameIn.value = nameIn.value.toUpperCase(); nameIn.setSelectionRange(p, p); });
+    nameIn.addEventListener('input', (e) => { if (!e.isComposing) upperInput(nameIn); });
+    nameIn.addEventListener('compositionend', () => upperInput(nameIn));
     const bb = $('dlgBtns');
     bb.textContent = '';
     let done = false;
@@ -1862,6 +2008,8 @@ async function renameSelectedColumn() {
 function renameColumn(old, name) {
   if (old === name || !state.cols.includes(old)) return;
   pushUndo();
+  // 旧来の公園の項目の名前を変えるときは、ほかの公園もセルにつないでから（公園が分かれないように。仕様 11）
+  if (old === 'MY_SIG_INFO') subsIntoTable(readCommon().subParks);
   state.records = state.records.map(rec => {
     if (!rec.has(old)) { if ((rec.get(name) || '') === '') rec.delete(name); return rec; }
     const m = new Map();
@@ -1876,6 +2024,10 @@ function renameColumn(old, name) {
   cols[at] = name;
   if (isFixedCol(old)) cols.splice(at + 1, 0, old);
   state.cols = cols;
+  // 公園の項目・コールサインの項目が変わったら、「POTA&SOTA設定」の行き先も合わせる
+  if (old === 'MY_POTA_REF' || name === 'MY_POTA_REF') { state.potaNew = isPotaNew(state.records); $('c_park2').value = ''; }
+  if ([old, name].some(k => k === 'OPERATOR' || k === 'STATION_CALLSIGN')) state.stationKey = pickStationKey();
+  ensureCols();
   // 覚えている幅は新しい名前へ移す
   const ws = loadColWidths();
   if (ws[normCol(old)] > 0) { ws[normCol(name)] = ws[normCol(old)]; delete ws[normCol(old)]; saveColWidths(ws); }
@@ -1883,8 +2035,9 @@ function renameColumn(old, name) {
   state.dirty = true;
   renderTable();
   if (!state.records.length) return;
-  pickHeader('col', at, {});
-  const th = $('tableWrap').querySelector('th.colhead[data-c="' + at + '"]');
+  const now = state.cols.indexOf(name);
+  pickHeader('col', now, {});
+  const th = $('tableWrap').querySelector('th.colhead[data-c="' + now + '"]');
   if (th && th.scrollIntoView) th.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
@@ -1892,6 +2045,8 @@ function renameColumn(old, name) {
 function addColumn(name, value, at = state.cols.length) {
   pushUndo();
   state.cols.splice(at, 0, name);
+  ensureCols();
+  at = state.cols.indexOf(name);
   if (value) { for (const rec of state.records) rec.set(name, value); state.dirty = true; }
   if (lsGet(TABLE_COLS_KEY) !== null) saveColumnOrder(); // 並びを覚えているときは、足した列も覚える
   renderTable();
@@ -1901,18 +2056,30 @@ function addColumn(name, value, at = state.cols.length) {
   if (th && th.scrollIntoView) th.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-// 新しい行の中身: 共通項目の値と、基にした行（base）の日付
+// 新しい行の中身: 全部の QSO で同じ値の共通項目（今の表の値。違う項目は空）と、基にした行（base）の日付。
+// 表が0件のときは「POTA&SOTA設定」の欄の値（仕様 11）
 function newRecord(base) {
-  const c = readCommon();
   const rec = new Map();
   const put = (k, v) => { if (v) rec.set(k, v); };
-  put(state.stationKey, c.station);
-  put('MY_GRIDSQUARE', c.grid);
-  put('MY_SOTA_REF', c.sota);
-  if (state.potaNew) put('MY_POTA_REF', c.park1 ? c.parks.join(',') : '');
-  else { put('MY_SIG', c.sig); put('MY_SIG_INFO', c.park1); }
+  if (state.records.length) {
+    for (const k of [state.stationKey, 'MY_GRIDSQUARE', 'MY_SOTA_REF', 'MY_SIG', 'MY_SIG_INFO', 'MY_POTA_REF']) {
+      const v = state.records[0].get(k) || '';
+      if (state.records.every(r => (r.get(k) || '') === v)) put(k, v);
+    }
+  } else {
+    const c = readCommon();
+    put(state.stationKey, c.station);
+    put('MY_GRIDSQUARE', c.grid);
+    put('MY_SOTA_REF', c.sota);
+    if (state.potaNew) put('MY_POTA_REF', c.park1 ? c.parks.join(',') : '');
+    else { put('MY_SIG', c.sig); put('MY_SIG_INFO', c.park1); }
+    put('QSLMSG', c.qsl);
+  }
   put('QSO_DATE', base ? base.get('QSO_DATE') : '');
-  put('QSLMSG', c.qsl);
+  if (state.records.length) {
+    const q = state.records[0].get('QSLMSG') || '';
+    if (state.records.every(r => (r.get('QSLMSG') || '') === q)) put('QSLMSG', q);
+  }
   return rec;
 }
 
@@ -1955,8 +2122,8 @@ function updateFooter() {
   const c = readCommon();
   const ss = $('saveSettings');
   ss.hidden = !loaded;
-  // MY_POTA_REF のファイルは表（先頭の QSO）の2つ目からの公園
-  const sub = state.potaNew ? (state.records.length ? splitRefs(state.records[0].get('MY_POTA_REF')).slice(1) : []) : c.subParks;
+  // 表（先頭の QSO）の2つ目からの公園と、ほかの公園の欄
+  const sub = [...new Set([...(state.records.length ? ownParks(state.records[0]).slice(1) : []), ...(state.potaNew ? [] : c.subParks)])];
   $('ssParks').textContent = sub.join('・') || 'なし';
   $('ssJcc').textContent = c.jcc || 'なし';
   $('outRule').textContent = saveRuleText(loadSaveOpts());
@@ -2000,21 +2167,26 @@ async function openFile(file, opts = {}) {
     await tellNotAdif(file.name);
     return false;
   }
+  // 設定の画面を出したままなら閉じる（前のファイルの値を、新しいファイルに戻さないように）
+  closeCommonDialog(false);
+  closeSaveDialog(false);
   // MY_POTA_REF のファイルか（項目は移さず、そのまま表に出して、そのまま保存する。仕様 11）
   state.potaNew = isPotaNew(raw);
-  // 先頭の QSO の MY_SIG_INFO（カンマでつながっていれば全部の公園）。自動変換で1つ目にそろえる前に取っておく
-  state.fileParks = raw.length && !state.potaNew ? (raw[0].get('MY_SIG_INFO') || '').split(',').map(s => s.trim()).filter(Boolean) : [];
-  state.records = raw.map(r => autoConvert(r, opts));
+  // 全部の QSO が同じ公園（POTA）なら、2つ目からの公園を「ほかの公園」の欄へ分ける。違うときは、セルにつないだまま出す（仕様 11）
+  const parkText = (r) => splitRefs(recVal(r, 'MY_SIG_INFO')).join(',');
+  const splitPark = raw.length > 0 && !state.potaNew && raw.every(r => isPotaSig(recVal(r, 'MY_SIG')) && parkText(r) === parkText(raw[0]));
+  state.fileParks = splitPark ? splitRefs(recVal(raw[0], 'MY_SIG_INFO')) : [];
+  state.records = raw.map(r => autoConvert(r, opts, splitPark));
   state.sortFields = opts.sort === undefined ? loadOpenOpts().sort : !!opts.sort;
   // 「Station Callsign or Operator」欄の行き先: 切り替えないときは、ファイルに STATION_CALLSIGN が無く OPERATOR があれば OPERATOR（仕様 11）
-  const has = (k) => state.records.some(r => r.has(k));
-  state.stationKey = (!opts.convertOp && !has('STATION_CALLSIGN') && has('OPERATOR')) ? 'OPERATOR' : 'STATION_CALLSIGN';
+  state.stationKey = opts.convertOp ? 'STATION_CALLSIGN' : pickStationKey();
   state.fileName = file.name;
   // 表の決まった列以外（出てきた順）
   const fixed = withStation(tableOrder());
   const extra = [];
   for (const r of state.records) for (const k of r.keys()) if (!fixed.includes(k) && !extra.includes(k)) extra.push(k);
   state.cols = orderColumns(fixed.concat(extra));
+  ensureCols();
   $('fileName').textContent = file.name + '（' + state.records.length + '件）' +
     (enc === 'shift_jis' ? ' ※Shift_JIS として読みました。保存は UTF-8 で書きます' : '');
   initCommonOnOpen();
@@ -2027,6 +2199,7 @@ async function openFile(file, opts = {}) {
 
 // 画面から開く: 保存していない変更を確かめる → 読む →「ファイルを開く」の画面 →「開く」なら表に入れる（「POTA&SOTA設定」はボタンで開く。仕様 11）
 async function openAndAsk(file) {
+  if ($('dlg').open) return; // 確かめる画面に答えている間は開かない（前の表への答えが、新しい表に効かないように）
   if (!(await confirmDiscard())) return;
   const bytes = new Uint8Array(await file.arrayBuffer());
   const enc = detectEncoding(bytes);
@@ -2041,13 +2214,12 @@ function initCommonOnOpen() {
   const parks = state.fileParks || [];
   $('c_park2').value = parks.slice(1).join(', '); // 2つ目から全部（4つ以上も）。MY_POTA_REF のファイルは下の fillCommonFromTable で表から入れる
   $('c_jcc').value = ''; // ファイル名からは入れない（仕様 11）
-  // 「自動で作る」は覚えている値。ファイルの QSLMSG が自動の文と違えば、そのファイルのあいだだけチェックを外す（文を消さないため）
+  // 「自動で作る」は覚えている値。自動の文と違う QSLMSG が1件でもあれば、そのファイルのあいだだけチェックを外す（文を消さないため）
   fillCommonFromTable();
   $('qslAuto').checked = loadQslAuto();
-  const recs = state.records;
-  const qsl = recs.length ? (recs[0].get('QSLMSG') || '') : '';
+  const autoMsgs = [buildQslMsg(), buildQslMsg(OLD_QSL_TPL)];
   // 前の版の初めのひな形（SOTA が先）で作った文も、自動の文として扱う（仕様 11）
-  if ($('qslAuto').checked && qsl && qsl !== buildQslMsg() && qsl !== buildQslMsg(OLD_QSL_TPL)) $('qslAuto').checked = false;
+  if ($('qslAuto').checked && state.records.some(r => r.get('QSLMSG') && !autoMsgs.includes(r.get('QSLMSG')))) $('qslAuto').checked = false;
   fillCommonFromTable();
 }
 
@@ -2200,12 +2372,9 @@ $('fileInput').addEventListener('change', (e) => {
 });
 for (const id of COMMON_IDS) {
   const el = $(id);
-  el.addEventListener('input', () => {
-    if (el.hasAttribute('data-upper')) {
-      const p = el.selectionStart;
-      el.value = el.value.toUpperCase();
-      el.setSelectionRange(p, p);
-    }
+  if (el.hasAttribute('data-upper')) el.addEventListener('compositionend', () => { upperInput(el); refreshAuto(id); updateFooter(); });
+  el.addEventListener('input', (e) => {
+    if (el.hasAttribute('data-upper') && !e.isComposing) upperInput(el);
     if (id === 'c_qsl') $('qslAuto').checked = false; // 手で書き換えたら自動で外れる（覚えている値は変えない）
     else refreshAuto(id);
     updateFooter();
